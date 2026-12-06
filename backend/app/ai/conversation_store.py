@@ -75,6 +75,20 @@ class ConversationStore:
         row.pending_state = state
         self.db.commit()
 
+    def replace_pending_run(self, row: AgentMessage, new_run: Optional[dict]) -> list:
+        """After approve/cancel, swap the waiting step for its real outcome so the plan stays truthful."""
+        runs = json.loads(row.tool_runs_json) if row.tool_runs_json else []
+        for i in range(len(runs) - 1, -1, -1):
+            if runs[i].get("status") == "confirmation_required":
+                if new_run is None:
+                    runs[i] = {**runs[i], "status": "cancelled", "success": False, "message": "Cancelled by you."}
+                else:
+                    runs[i] = {k: v for k, v in new_run.items() if k != "data"}
+                break
+        row.tool_runs_json = json.dumps(runs) if runs else None
+        self.db.commit()
+        return runs
+
     def clear(self, conversation_id: str) -> Tuple[int, List[str]]:
         rows = self.list(conversation_id, limit=100000)
         pending_ids = [r.confirmation_id for r in rows if r.confirmation_id]

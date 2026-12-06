@@ -1,14 +1,15 @@
 import json
 from datetime import datetime
 from functools import lru_cache
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
-from app.ai.agent_service import AgentService, PendingExpired, PendingNotFound
+from app.ai.agent_service import AgentService, PendingExpired, PendingNotFound, build_plan
 from app.ai.conversation_store import ConversationStore
+from app.ai.memory_store import MemoryRejected, MemoryStore
 from app.ai.openai_service import AIServiceError, get_ai_service
 from app.database import get_db
 
@@ -56,12 +57,20 @@ class PendingActionOut(BaseModel):
     expires_in_seconds: int
 
 
+class PlanStepOut(BaseModel):
+    step: int
+    action: str
+    summary: str
+    status: str  # completed | waiting_confirmation | blocked | failed | cancelled
+
+
 class AgentResponse(BaseModel):
     status: str  # reply | completed | requires_confirmation | blocked | error
     reply: str
     requires_confirmation: bool = False
     pending_action: Optional[PendingActionOut] = None
     tool_runs: list[ToolRunOut] = []
+    plan: list[PlanStepOut] = []  # filled when a turn has 2+ steps
     model: Optional[str] = None
 
 
@@ -69,6 +78,7 @@ class ConfirmResponse(BaseModel):
     status: str  # executed | failed | rejected | blocked
     message: str
     tool_run: Optional[ToolRunOut] = None
+    plan: list[PlanStepOut] = []
 
 
 class MessageOut(BaseModel):
@@ -77,9 +87,24 @@ class MessageOut(BaseModel):
     content: str
     status: Optional[str] = None
     tool_runs: list[ToolRunOut] = []
+    plan: list[PlanStepOut] = []
     pending_action: Optional[PendingActionOut] = None
     pending_state: Optional[str] = None  # waiting | approved | rejected | expired | blocked
     created_at: datetime
+
+
+class MemoryCreate(BaseModel):
+    category: Literal["preference", "note", "project", "fact"] = "note"
+    content: str = Field(min_length=1, max_length=300)
+
+
+class MemoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    category: str
+    content: str
+    created_at: datetime
+    updated_at: Optional[datetime] = None
 
 
 @lru_cache
@@ -87,6 +112,7 @@ def get_agent_service() -> AgentService:
     return AgentService(get_ai_service())
 
 
+# ---------------- agent ----------------
 @router.post("/agent", response_model=AgentResponse)
 def agent(data: AgentRequest, db: Session = Depends(get_db), svc: AgentService = Depends(get_agent_service)):
     memory = ConversationStore(db)
@@ -114,12 +140,15 @@ def agent_confirm(data: ConfirmRequest, db: Session = Depends(get_db),
         if isinstance(e, PendingExpired):
             raise HTTPException(status_code=410, detail="That approval request expired. Ask NEXUS again.")
         raise HTTPException(status_code=404, detail="No pending action with that id (already used or unknown).")
+    plan: list = []
     if row:
         state = {"executed": "approved", "failed": "approved", "rejected": "rejected"}.get(result["status"], "blocked")
         memory.set_state(row, state)
+        runs = memory.replace_pending_run(row, result["tool_run"])  # the waiting step now shows its real outcome
         memory.add(row.conversation_id, "assistant", result["message"], status=result["status"],
                    tool_runs=[result["tool_run"]] if result["tool_run"] else None)
-    return result
+        plan = build_plan(runs, state)
+    return {**result, "plan": plan}
 
 
 def _to_out(row, svc: AgentService, memory: ConversationStore) -> MessageOut:
@@ -127,9 +156,10 @@ def _to_out(row, svc: AgentService, memory: ConversationStore) -> MessageOut:
     if row.pending_json and state == "waiting" and not svc.store.has(row.confirmation_id):
         memory.set_state(row, "expired")  # e.g. backend restarted: the approval no longer exists
         state = "expired"
+    runs = json.loads(row.tool_runs_json) if row.tool_runs_json else []
     return MessageOut(
         id=row.id, role=row.role, content=row.content, status=row.status,
-        tool_runs=json.loads(row.tool_runs_json) if row.tool_runs_json else [],
+        tool_runs=runs, plan=build_plan(runs, state),
         pending_action=json.loads(row.pending_json) if row.pending_json else None,
         pending_state=state, created_at=row.created_at,
     )
@@ -146,7 +176,30 @@ def agent_history(conversation_id: str = Query("default", pattern=CONV_PATTERN),
 @router.delete("/agent/history")
 def agent_clear(conversation_id: str = Query("default", pattern=CONV_PATTERN),
                 db: Session = Depends(get_db), svc: AgentService = Depends(get_agent_service)):
-    deleted, pending_ids = ConversationStore(db).clear(conversation_id)
+    deleted, pending_ids = ConversationStore(db).clear(conversation_id)  # long-term memories are NOT touched
     for cid in pending_ids:
         svc.store.discard(cid)  # an approval for a cleared chat can no longer be used
     return {"deleted": deleted}
+
+
+# ---------------- long-term memory (direct UI management) ----------------
+@router.get("/memories", response_model=list[MemoryOut])
+def list_memories(category: Optional[Literal["preference", "note", "project", "fact"]] = None,
+                  db: Session = Depends(get_db)):
+    return MemoryStore(db).list(category)
+
+
+@router.post("/memories", response_model=MemoryOut, status_code=201)
+def create_memory(data: MemoryCreate, db: Session = Depends(get_db)):
+    try:
+        row, _ = MemoryStore(db).add(data.category, data.content)
+    except MemoryRejected as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return row
+
+
+@router.delete("/memories/{memory_id}", status_code=204)
+def delete_memory(memory_id: int, db: Session = Depends(get_db)):
+    if not MemoryStore(db).delete(memory_id):
+        raise HTTPException(status_code=404, detail="Memory not found")
+    return Response(status_code=204)

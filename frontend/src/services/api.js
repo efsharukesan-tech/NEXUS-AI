@@ -48,4 +48,10 @@ export const api = {
     request(`/ai/agent/history?conversation_id=${encodeURIComponent(conversationId)}`),
   agentClear: (conversationId = "default") =>
     request(`/ai/agent/history?conversation_id=${encodeURIComponent(conversationId)}`, { method: "DELETE" }),
+
+  // ---- Phase 3 Step 4: long-term memory ----
+  memories: () => request("/ai/memories"),
+  addMemory: (category, content) =>
+    request("/ai/memories", { method: "POST", body: JSON.stringify({ category, content }) }),
+  deleteMemory: (id) => request(`/ai/memories/${id}`, { method: "DELETE" }),
 };

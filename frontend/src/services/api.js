@@ -1,0 +1,51 @@
+const BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000/api";
+
+async function request(path, options = {}) {
+  let res;
+  try {
+    res = await fetch(BASE + path, {
+      headers: { "Content-Type": "application/json" },
+      ...options,
+    });
+  } catch {
+    throw new Error("Cannot reach the backend. Is it running on port 8000?");
+  }
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`;
+    try {
+      const data = await res.json();
+      if (typeof data.detail === "string") msg = data.detail;
+      else if (Array.isArray(data.detail)) msg = data.detail[0]?.msg || msg;
+    } catch {}
+    throw new Error(msg);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+export const api = {
+  health: () => request("/health"),
+  status: () => request("/system/status"),
+  tasks: () => request("/tasks"),
+  addTask: (title) => request("/tasks", { method: "POST", body: JSON.stringify({ title }) }),
+  updateTask: (id, changes) =>
+    request(`/tasks/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
+  deleteTask: (id) => request(`/tasks/${id}`, { method: "DELETE" }),
+  history: () => request("/chat/history"),
+  sendMessage: (message) => request("/chat", { method: "POST", body: JSON.stringify({ message }) }),
+
+  // ---- Phase 3: AI agent ----
+  agent: (message, conversationId = "default") =>
+    request("/ai/agent", {
+      method: "POST",
+      body: JSON.stringify({ message, conversation_id: conversationId }),
+    }),
+  agentConfirm: (confirmationId, confirmed) =>
+    request("/ai/agent/confirm", {
+      method: "POST",
+      body: JSON.stringify({ confirmation_id: confirmationId, confirmed }),
+    }),
+  agentHistory: (conversationId = "default") =>
+    request(`/ai/agent/history?conversation_id=${encodeURIComponent(conversationId)}`),
+  agentClear: (conversationId = "default") =>
+    request(`/ai/agent/history?conversation_id=${encodeURIComponent(conversationId)}`, { method: "DELETE" }),
+};

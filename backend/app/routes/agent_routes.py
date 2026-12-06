@@ -1,0 +1,152 @@
+import json
+from datetime import datetime
+from functools import lru_cache
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy.orm import Session
+
+from app.ai.agent_service import AgentService, PendingExpired, PendingNotFound
+from app.ai.conversation_store import ConversationStore
+from app.ai.openai_service import AIServiceError, get_ai_service
+from app.database import get_db
+
+router = APIRouter(prefix="/api/ai", tags=["ai-agent"])
+
+CONV_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
+
+
+class AgentRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    conversation_id: str = Field(default="default", pattern=CONV_PATTERN)
+
+    @field_validator("message")
+    @classmethod
+    def not_blank(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Message cannot be empty")
+        return v
+
+
+class ConfirmRequest(BaseModel):
+    # Only an id and yes/no. Extra fields are rejected so an action can never be changed here.
+    model_config = ConfigDict(extra="forbid")
+    confirmation_id: str = Field(min_length=8, max_length=64)
+    confirmed: bool
+
+
+class ToolRunOut(BaseModel):
+    action: str
+    arguments: dict = {}
+    status: str
+    success: bool
+    message: str = ""
+    permission_level: Optional[str] = None
+    data: Any = None
+
+
+class PendingActionOut(BaseModel):
+    confirmation_id: str
+    action: str
+    arguments: dict
+    description: str
+    permission_level: Optional[str] = None
+    expires_in_seconds: int
+
+
+class AgentResponse(BaseModel):
+    status: str  # reply | completed | requires_confirmation | blocked | error
+    reply: str
+    requires_confirmation: bool = False
+    pending_action: Optional[PendingActionOut] = None
+    tool_runs: list[ToolRunOut] = []
+    model: Optional[str] = None
+
+
+class ConfirmResponse(BaseModel):
+    status: str  # executed | failed | rejected | blocked
+    message: str
+    tool_run: Optional[ToolRunOut] = None
+
+
+class MessageOut(BaseModel):
+    id: int
+    role: str
+    content: str
+    status: Optional[str] = None
+    tool_runs: list[ToolRunOut] = []
+    pending_action: Optional[PendingActionOut] = None
+    pending_state: Optional[str] = None  # waiting | approved | rejected | expired | blocked
+    created_at: datetime
+
+
+@lru_cache
+def get_agent_service() -> AgentService:
+    return AgentService(get_ai_service())
+
+
+@router.post("/agent", response_model=AgentResponse)
+def agent(data: AgentRequest, db: Session = Depends(get_db), svc: AgentService = Depends(get_agent_service)):
+    memory = ConversationStore(db)
+    history = memory.recent_for_llm(data.conversation_id)  # read BEFORE saving the new message
+    try:
+        result = svc.run(db, data.message, history)
+    except AIServiceError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.message)  # nothing saved on failure
+    memory.add(data.conversation_id, "user", data.message)
+    memory.add(data.conversation_id, "assistant", result["reply"], status=result["status"],
+               tool_runs=result["tool_runs"], pending=result.get("pending_action"))
+    return result
+
+
+@router.post("/agent/confirm", response_model=ConfirmResponse)
+def agent_confirm(data: ConfirmRequest, db: Session = Depends(get_db),
+                  svc: AgentService = Depends(get_agent_service)):
+    memory = ConversationStore(db)
+    row = memory.find_by_confirmation(data.confirmation_id)
+    try:
+        result = svc.confirm(db, data.confirmation_id, data.confirmed)
+    except (PendingNotFound, PendingExpired) as e:
+        if row and row.pending_state == "waiting":
+            memory.set_state(row, "expired")
+        if isinstance(e, PendingExpired):
+            raise HTTPException(status_code=410, detail="That approval request expired. Ask NEXUS again.")
+        raise HTTPException(status_code=404, detail="No pending action with that id (already used or unknown).")
+    if row:
+        state = {"executed": "approved", "failed": "approved", "rejected": "rejected"}.get(result["status"], "blocked")
+        memory.set_state(row, state)
+        memory.add(row.conversation_id, "assistant", result["message"], status=result["status"],
+                   tool_runs=[result["tool_run"]] if result["tool_run"] else None)
+    return result
+
+
+def _to_out(row, svc: AgentService, memory: ConversationStore) -> MessageOut:
+    state = row.pending_state
+    if row.pending_json and state == "waiting" and not svc.store.has(row.confirmation_id):
+        memory.set_state(row, "expired")  # e.g. backend restarted: the approval no longer exists
+        state = "expired"
+    return MessageOut(
+        id=row.id, role=row.role, content=row.content, status=row.status,
+        tool_runs=json.loads(row.tool_runs_json) if row.tool_runs_json else [],
+        pending_action=json.loads(row.pending_json) if row.pending_json else None,
+        pending_state=state, created_at=row.created_at,
+    )
+
+
+@router.get("/agent/history", response_model=list[MessageOut])
+def agent_history(conversation_id: str = Query("default", pattern=CONV_PATTERN),
+                  limit: int = Query(100, ge=1, le=500),
+                  db: Session = Depends(get_db), svc: AgentService = Depends(get_agent_service)):
+    memory = ConversationStore(db)
+    return [_to_out(r, svc, memory) for r in memory.list(conversation_id, limit)]
+
+
+@router.delete("/agent/history")
+def agent_clear(conversation_id: str = Query("default", pattern=CONV_PATTERN),
+                db: Session = Depends(get_db), svc: AgentService = Depends(get_agent_service)):
+    deleted, pending_ids = ConversationStore(db).clear(conversation_id)
+    for cid in pending_ids:
+        svc.store.discard(cid)  # an approval for a cleared chat can no longer be used
+    return {"deleted": deleted}

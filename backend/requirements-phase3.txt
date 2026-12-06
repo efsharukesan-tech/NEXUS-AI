@@ -1,0 +1,2 @@
+# Unpinned on purpose: pip picks the latest versions that work on your Python.
+openai

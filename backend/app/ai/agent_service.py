@@ -1,12 +1,15 @@
 """NEXUS agent: OpenAI tool-calling on top of the Phase 2 automation engine.
 
-Safety rule: every action goes through Phase 2 `execute_action`, which checks
-permissions in backend code. This module never decides permission itself.
+Phase 4 Step 2 adds a durable LangGraph workflow: the model transcript, the plan
+position and any pending Level 2 approval are checkpointed in SQLite, so approving
+one step resumes the original run instead of stopping after that single action.
+
+Safety rule (unchanged): every laptop action goes through Phase 2 `execute_action`,
+which checks permissions in backend code. This module never decides permission itself.
   executor status "success"/"failed"      -> Level 1, ran
-  executor status "confirmation_required" -> Level 2, stored, waits for the user
+  executor status "confirmation_required" -> Level 2, paused, waits for the user
   executor status "blocked"               -> Level 3, refused
 """
-import json
 import logging
 import secrets
 import threading
@@ -17,18 +20,33 @@ from typing import Any, Callable, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from app.ai.memory_store import MemoryStore
-from app.ai.memory_tools import MEMORY_REGISTRY, run_memory_tool
-from app.ai.openai_service import AIServiceError, OpenAIService
-from app.ai.tool_schemas import ToolArgumentError, ToolCatalog
-from app.automation.executor import execute_action
+from app.ai.memory_tools import MEMORY_REGISTRY
+from app.ai.openai_service import OpenAIService
+from app.ai.tool_schemas import ToolCatalog
+from app.ai.workflow_graph import WorkflowRunner
+from app.ai.workflow_state import (
+    build_plan,  # re-exported for agent_routes
+    describe,
+    plan_from_state,
+    step_signature,
+)
+from app.ai.workflow_store import (
+    PENDING_TTL_SECONDS,
+    WorkflowExpired,
+    WorkflowNotFound,
+    WorkflowStore,
+)
 
 log = logging.getLogger("nexus.agent")
 
 MAX_STEPS = 4
-PENDING_TTL_SECONDS = 300
 MAX_PENDING = 50
 RESULT_CHARS = 3000
 DATA_CHARS = 20000
+
+# Public aliases: routes and the existing offline tests import these names.
+PendingNotFound = WorkflowNotFound
+PendingExpired = WorkflowExpired
 
 SYSTEM_PROMPT = (
     "You are NEXUS AI, a personal assistant that controls the user's Windows laptop through tools. "
@@ -47,14 +65,6 @@ SYSTEM_PROMPT = (
 )
 
 
-class PendingNotFound(Exception):
-    pass
-
-
-class PendingExpired(Exception):
-    pass
-
-
 @dataclass
 class PendingEntry:
     confirmation_id: str
@@ -67,10 +77,14 @@ class PendingEntry:
 
 
 class PendingStore:
-    """In-memory, one-time-use confirmations. The server keeps the exact action,
-    so the client can only say yes/no, never change what runs."""
+    """Legacy clock/TTL holder, kept so existing imports and tests keep working.
 
-    def __init__(self, ttl: int = PENDING_TTL_SECONDS, clock: Callable[[], float] = time.monotonic,
+    Approvals are no longer stored in memory: they live in the `agent_workflows`
+    table, which is what makes them survive a backend restart. This object now
+    only provides the injectable `clock` and `ttl` used by WorkflowStore.
+    """
+
+    def __init__(self, ttl: int = PENDING_TTL_SECONDS, clock: Callable[[], float] = time.time,
                  max_items: int = MAX_PENDING):
         self.ttl, self.clock, self.max_items = ttl, clock, max_items
         self._items: Dict[str, PendingEntry] = {}
@@ -88,7 +102,6 @@ class PendingStore:
             return entry
 
     def has(self, confirmation_id: str) -> bool:
-        """True if the approval is still waiting (exists and not expired). Does not consume it."""
         with self._lock:
             e = self._items.get(confirmation_id)
             return e is not None and self.clock() - e.created_at <= self.ttl
@@ -98,7 +111,6 @@ class PendingStore:
             self._items.pop(confirmation_id, None)
 
     def take(self, confirmation_id: str) -> PendingEntry:
-        """Remove and return the entry. Each confirmation can be used once."""
         with self._lock:
             entry = self._items.pop(confirmation_id, None)
             if entry is None:
@@ -106,63 +118,6 @@ class PendingStore:
             if self.clock() - entry.created_at > self.ttl:
                 raise PendingExpired()
             return entry
-
-
-def _jsonable(obj: Any) -> Any:
-    return json.loads(json.dumps(obj, default=str))
-
-
-def _capped(data: Any) -> Any:
-    if data is None:
-        return None
-    s = json.dumps(data, default=str)
-    if len(s) > DATA_CHARS:
-        return {"note": "Result too large to display", "preview": s[:2000]}
-    return json.loads(s)
-
-
-def _run_record(action: str, params: dict, res: dict) -> dict:
-    return {
-        "action": action,
-        "arguments": _jsonable(params),
-        "status": str(res.get("status", "failed")),
-        "success": bool(res.get("success", False)),
-        "message": str(res.get("message", "")),
-        "permission_level": res.get("permission_level"),
-        "data": _capped(res.get("data")),
-    }
-
-
-def _describe(action: str, params: dict) -> str:
-    args = ", ".join(f"{k}={v}" for k, v in params.items())
-    return f"{action.replace('_', ' ')}" + (f" ({args})" if args else "")
-
-
-def build_plan(runs: List[dict], pending_state: Optional[str] = None) -> List[dict]:
-    """Structured step list for multi-step turns (2+ steps). Derived from tool runs, so it is
-    always consistent with what really happened."""
-    if len(runs) < 2:
-        return []
-    steps = []
-    for i, r in enumerate(runs, 1):
-        st, desc = r.get("status"), _describe(r.get("action", "?"), r.get("arguments") or {})
-        msg = (r.get("message") or "").strip()
-        if st == "success":
-            status, summary = "completed", msg or desc
-        elif st == "confirmation_required":
-            if pending_state in (None, "waiting"):
-                status, summary = "waiting_confirmation", f"Needs your approval: {desc}"
-            else:
-                status = "cancelled"
-                summary = f"Not run ({'approval expired' if pending_state == 'expired' else 'not approved'}): {desc}"
-        elif st == "blocked":
-            status, summary = "blocked", msg or f"Blocked: {desc}"
-        elif st == "cancelled":
-            status, summary = "cancelled", f"Cancelled: {desc}"
-        else:
-            status, summary = "failed", msg or f"Failed: {desc}"
-        steps.append({"step": i, "action": r.get("action", "?"), "summary": summary[:200], "status": status})
-    return steps
 
 
 class AgentService:
@@ -173,46 +128,30 @@ class AgentService:
         self.specs = self.catalog.specs() + self.internal.specs()
         self.store = store or PendingStore()
 
+    # ---------- durable workflow plumbing ----------
+    def workflow_store(self, db: Session) -> WorkflowStore:
+        return WorkflowStore(db, clock=self.store.clock, ttl=self.store.ttl)
+
+    def approval_alive(self, db: Session, confirmation_id: Optional[str]) -> bool:
+        """Used by the history endpoint. Works across a backend restart."""
+        return self.workflow_store(db).approval_alive(confirmation_id)
+
+    def cancel_workflows(self, db: Session, conversation_id: str) -> int:
+        return self.workflow_store(db).invalidate_conversation(conversation_id)
+
     # ---------- main entry ----------
-    def run(self, db: Session, message: str, history: Optional[List[dict]] = None) -> dict:
+    def run(self, db: Session, message: str, history: Optional[List[dict]] = None,
+            conversation_id: str = "default") -> dict:
         command = message[:500]
-        # `history` = recent user/assistant text from this conversation (Step 3 memory)
         messages: List[dict] = [
             {"role": "system", "content": SYSTEM_PROMPT + self._memory_block(db)},
             *(history or []),
             {"role": "user", "content": message},
         ]
-        runs: List[dict] = []
-        for _ in range(MAX_STEPS):
-            reply = self.ai.complete_with_tools(messages, self.specs)
-            calls = [tc for tc in (reply.tool_calls or []) if getattr(tc, "type", "function") == "function"]
-            if not calls:
-                text = (reply.content or "").strip()
-                if not text:
-                    raise AIServiceError("OpenAI returned an empty reply.", 502, "empty")
-                executed = any(r["status"] in ("success", "failed") for r in runs)
-                return self._result("completed" if executed else "reply", text, runs)
-            messages.append({
-                "role": "assistant",
-                "content": reply.content,
-                "tool_calls": [
-                    {"id": tc.id, "type": "function",
-                     "function": {"name": tc.function.name, "arguments": tc.function.arguments}}
-                    for tc in calls
-                ],
-            })
-            for tc in calls:
-                stop = self._handle_call(db, tc, command, runs, messages)
-                if stop is not None:
-                    return stop
-        return self._result("error", "I stopped after several steps without finishing. Please try a simpler request.", runs)
-
-    # ---------- one tool call ----------
-    def _feed(self, messages: list, tc: Any, payload: dict) -> None:
-        content = json.dumps(payload, default=str)
-        if len(content) > RESULT_CHARS:
-            content = content[:RESULT_CHARS] + "...[truncated]"
-        messages.append({"role": "tool", "tool_call_id": tc.id, "content": content})
+        execution_id = "ex_" + secrets.token_urlsafe(12)
+        runner = WorkflowRunner(self, db, max_segment_calls=MAX_STEPS)
+        state = runner.start(execution_id, conversation_id, command, messages, history)
+        return self._result(state)
 
     def _memory_block(self, db: Session) -> str:
         try:
@@ -222,73 +161,63 @@ class AgentService:
             db.rollback()
             return ""
 
-    def _handle_call(self, db, tc, command, runs, messages) -> Optional[dict]:
-        name = tc.function.name
-        internal = self.internal.has(name)
-        catalog = self.internal if internal else self.catalog
-        if not catalog.has(name):
-            return self._result("blocked", f"I can't do that: '{name}' is not one of my available tools.", runs)
-
-        try:
-            raw = json.loads(tc.function.arguments or "{}")
-            params = catalog.validate(name, raw)
-        except (json.JSONDecodeError, ToolArgumentError) as e:
-            msg = f"Invalid arguments: {e}"
-            runs.append({"action": name, "arguments": {}, "status": "invalid_arguments", "success": False,
-                         "message": msg, "permission_level": None, "data": None})
-            self._feed(messages, tc, {"success": False, "status": "invalid_arguments", "message": msg})
-            return None
-
-        if internal:
-            res = run_memory_tool(db, name, params)
-        else:
-            res = execute_action(db, name, params, command)  # permission check + logging happen in here
-        status = res.get("status")
-
-        if status == "confirmation_required":
-            runs.append(_run_record(name, params, res))
-            entry = self.store.add(name, params, command, res.get("permission_level"), _describe(name, params))
-            pending = {
-                "confirmation_id": entry.confirmation_id,
-                "action": name,
-                "arguments": _jsonable(params),
-                "description": entry.description,
-                "permission_level": entry.permission_level,
-                "expires_in_seconds": self.store.ttl,
-            }
-            return self._result("requires_confirmation",
-                                f"I need your approval before I run: {entry.description}.", runs, pending)
-
-        if status not in ("success", "failed"):  # "blocked" or anything unexpected: refuse
-            runs.append(_run_record(name, params, res))
-            return self._result("blocked", f"I can't do that. {res.get('message', '')}".strip(), runs)
-
-        runs.append(_run_record(name, params, res))
-        self._feed(messages, tc, {"success": res["success"], "status": status,
-                                  "message": res.get("message"), "data": res.get("data")})
-        return None
-
-    def _result(self, status: str, reply: str, runs: list, pending: Optional[dict] = None) -> dict:
-        return {
-            "status": status,
-            "reply": reply,
-            "requires_confirmation": status == "requires_confirmation",
-            "pending_action": pending,
-            "tool_runs": runs,
-            "plan": build_plan(runs),
-            "model": self.ai.settings.openai_model,
-        }
-
     # ---------- Level 2 confirmation ----------
     def confirm(self, db: Session, confirmation_id: str, confirmed: bool) -> dict:
-        entry = self.store.take(confirmation_id)  # raises PendingNotFound / PendingExpired; one-time use
+        runner = WorkflowRunner(self, db, max_segment_calls=MAX_STEPS)
+        _row, state = runner.store.claim(confirmation_id)  # atomic, one-time use
+
+        binding = state.get("pending_approval") or {}
+        signature = binding.get("signature")
+        actual = step_signature(state.get("execution_id", ""), binding.get("step_index", 0),
+                                binding.get("action", ""), binding.get("params") or {})
+        if binding.get("confirmation_id") != confirmation_id or not signature or signature != actual:
+            raise PendingNotFound()  # fail closed: never execute an unbound approval
+
         if not confirmed:
-            return {"status": "rejected", "message": "Okay, cancelled. Nothing was run.", "tool_run": None}
-        res = execute_action(db, entry.action, entry.params, entry.command_text, confirmed=True)
-        status = res.get("status")
-        if status in ("confirmation_required", "blocked"):
-            outcome = "blocked"
+            state = runner.resume(state, cancel=binding)
+            return {
+                "status": "rejected",
+                "message": state.get("reply") or "Okay, cancelled. Nothing was run.",
+                "tool_run": None,
+                "plan": plan_from_state(state),
+                "pending_action": state.get("pending_action"),
+                "requires_confirmation": state.get("status") == "awaiting_approval",
+                "tool_runs": state.get("runs") or [],
+            }
+
+        state = runner.resume(state, approve=binding)
+        approved_run = state.get("approved_result")
+        run_status = (approved_run or {}).get("status")
+        if run_status == "success":
+            outcome = "executed"
+        elif run_status == "failed":
+            outcome = "failed"
         else:
-            outcome = "executed" if res.get("success") else "failed"
-        return {"status": outcome, "message": str(res.get("message", "")),
-                "tool_run": _run_record(entry.action, entry.params, res)}
+            outcome = "blocked"
+        return {
+            "status": outcome,
+            "message": state.get("reply") or self._fallback_message(state),
+            "tool_run": approved_run,
+            "plan": plan_from_state(state),
+            "pending_action": state.get("pending_action"),
+            "requires_confirmation": state.get("status") == "awaiting_approval",
+            "tool_runs": state.get("runs") or [],
+        }
+
+    @staticmethod
+    def _fallback_message(state: dict) -> str:
+        runs = state.get("runs") or []
+        return "; ".join(describe(r.get("action", "?"), r.get("arguments") or {}) for r in runs)
+
+    def _result(self, state: dict) -> dict:
+        workflow_status = state.get("status") or "error"
+        status = "requires_confirmation" if workflow_status == "awaiting_approval" else workflow_status
+        return {
+            "status": status,
+            "reply": state.get("reply") or "",
+            "requires_confirmation": status == "requires_confirmation",
+            "pending_action": state.get("pending_action") if status == "requires_confirmation" else None,
+            "tool_runs": state.get("runs") or [],
+            "plan": plan_from_state(state),
+            "model": self.ai.settings.openai_model,
+        }

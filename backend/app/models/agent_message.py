@@ -13,6 +13,7 @@ class AgentMessage(Base):
     content = Column(Text, nullable=False)
     status = Column(String(30), nullable=True)  # reply | completed | requires_confirmation | blocked | executed ...
     tool_runs_json = Column(Text, nullable=True)  # tool metadata (no bulky data)
+    plan_json = Column(Text, nullable=True)  # Phase 4 Step 2: plan snapshot incl. pending steps
     pending_json = Column(Text, nullable=True)  # Level 2 approval card
     pending_state = Column(String(20), nullable=True)  # waiting | approved | rejected | expired | blocked
     confirmation_id = Column(String(64), nullable=True, index=True)

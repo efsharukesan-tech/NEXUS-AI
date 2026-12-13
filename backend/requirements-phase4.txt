@@ -1,0 +1,3 @@
+# Phase 4 Step 2: durable LangGraph workflow (pause on approval + auto-resume).
+# Pinned because the graph API and checkpoint typing must be stable across machines.
+langgraph==1.3.3

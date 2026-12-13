@@ -195,15 +195,18 @@ c.post("/api/ai/agent/confirm", json={"confirmation_id": cid, "confirmed": False
 h = hist(c)
 check("7 cancel saved, nothing ran", h[1]["pending_state"] == "rejected" and not CALLS and "cancelled" in h[-1]["content"].lower(), h)
 
-# 8. expired after restart
+# 8. approval survives restart (Phase 4 Step 2)
 c, f = build(tools(("close_app", {"app_name": "chrome"})))
 ask(c, "close chrome")
 cid = hist(c)[1]["pending_action"]["confirmation_id"]
-c2, _ = build(fresh_db=False)  # restart: in-memory approvals are gone
+c2, _ = build(fresh_db=False)  # restart: the durable workflow row is reloaded
 h = hist(c2)
-check("8 after restart the old approval shows as expired and is unusable",
-      h[1]["pending_state"] == "expired"
-      and c2.post("/api/ai/agent/confirm", json={"confirmation_id": cid, "confirmed": True}).status_code == 404 and not CALLS, h)
+check("8 after restart the old approval is still waiting and usable",
+      h[1]["pending_state"] == "waiting", h)
+r = c2.post("/api/ai/agent/confirm", json={"confirmation_id": cid, "confirmed": True})
+check("8 approve after restart runs it exactly once",
+      r.status_code == 200 and r.json()["status"] == "executed" and CALLS == [("close_app", "chrome")],
+      (r.status_code, CALLS))
 
 # 9. clear
 c, f = build(tools(("close_app", {"app_name": "chrome"})))

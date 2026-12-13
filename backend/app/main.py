@@ -5,9 +5,11 @@ from app.config import settings
 from app.database import Base, engine
 from app import models  # noqa: F401  (registers tables)
 from app.models import automation_log  # noqa: F401  (registers automation_logs table)
+from app.ai.conversation_store import ensure_schema as ensure_agent_schema
 from app.routes import agent_routes, ai_routes, automation, chat, health, tasks
 
 Base.metadata.create_all(bind=engine)
+ensure_agent_schema(engine)
 
 app = FastAPI(title=settings.app_name, version=settings.version)
 

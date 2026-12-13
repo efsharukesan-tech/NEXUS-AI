@@ -61,7 +61,7 @@ class PlanStepOut(BaseModel):
     step: int
     action: str
     summary: str
-    status: str  # completed | waiting_confirmation | blocked | failed | cancelled
+    status: str  # completed | waiting_confirmation | pending | blocked | failed | cancelled | skipped
 
 
 class AgentResponse(BaseModel):
@@ -79,6 +79,9 @@ class ConfirmResponse(BaseModel):
     message: str
     tool_run: Optional[ToolRunOut] = None
     plan: list[PlanStepOut] = []
+    # Phase 4 Step 2: the workflow may pause again at the next Level 2 action.
+    pending_action: Optional[PendingActionOut] = None
+    requires_confirmation: bool = False
 
 
 class MessageOut(BaseModel):
@@ -118,12 +121,13 @@ def agent(data: AgentRequest, db: Session = Depends(get_db), svc: AgentService =
     memory = ConversationStore(db)
     history = memory.recent_for_llm(data.conversation_id)  # read BEFORE saving the new message
     try:
-        result = svc.run(db, data.message, history)
+        result = svc.run(db, data.message, history, conversation_id=data.conversation_id)
     except AIServiceError as e:
         raise HTTPException(status_code=e.status_code, detail=e.message)  # nothing saved on failure
     memory.add(data.conversation_id, "user", data.message)
     memory.add(data.conversation_id, "assistant", result["reply"], status=result["status"],
-               tool_runs=result["tool_runs"], pending=result.get("pending_action"))
+               tool_runs=result["tool_runs"], pending=result.get("pending_action"),
+               plan=result.get("plan"))
     return result
 
 
@@ -140,26 +144,30 @@ def agent_confirm(data: ConfirmRequest, db: Session = Depends(get_db),
         if isinstance(e, PendingExpired):
             raise HTTPException(status_code=410, detail="That approval request expired. Ask NEXUS again.")
         raise HTTPException(status_code=404, detail="No pending action with that id (already used or unknown).")
-    plan: list = []
     if row:
-        state = {"executed": "approved", "failed": "approved", "rejected": "rejected"}.get(result["status"], "blocked")
+        state = {"executed": "approved", "failed": "approved", "rejected": "rejected"}.get(
+            result["status"], "blocked")
         memory.set_state(row, state)
-        runs = memory.replace_pending_run(row, result["tool_run"])  # the waiting step now shows its real outcome
+        runs = result.get("tool_runs") or []
+        plan = result.get("plan") or []
+        memory.replace_runs(row, runs, plan)  # keep the original card's plan truthful
         memory.add(row.conversation_id, "assistant", result["message"], status=result["status"],
-                   tool_runs=[result["tool_run"]] if result["tool_run"] else None)
-        plan = build_plan(runs, state)
-    return {**result, "plan": plan}
+                   tool_runs=[result["tool_run"]] if result["tool_run"] else None,
+                   pending=result.get("pending_action"))
+    return {**result, "plan": result.get("plan") or []}
 
 
 def _to_out(row, svc: AgentService, memory: ConversationStore) -> MessageOut:
     state = row.pending_state
-    if row.pending_json and state == "waiting" and not svc.store.has(row.confirmation_id):
-        memory.set_state(row, "expired")  # e.g. backend restarted: the approval no longer exists
-        state = "expired"
+    if row.pending_json and state == "waiting":
+        if not svc.approval_alive(memory.db, row.confirmation_id):
+            memory.set_state(row, "expired")  # approval used, cleared, or past its time window
+            state = "expired"
     runs = json.loads(row.tool_runs_json) if row.tool_runs_json else []
+    plan = json.loads(row.plan_json) if row.plan_json else build_plan(runs, state)
     return MessageOut(
         id=row.id, role=row.role, content=row.content, status=row.status,
-        tool_runs=runs, plan=build_plan(runs, state),
+        tool_runs=runs, plan=plan,
         pending_action=json.loads(row.pending_json) if row.pending_json else None,
         pending_state=state, created_at=row.created_at,
     )
@@ -178,7 +186,8 @@ def agent_clear(conversation_id: str = Query("default", pattern=CONV_PATTERN),
                 db: Session = Depends(get_db), svc: AgentService = Depends(get_agent_service)):
     deleted, pending_ids = ConversationStore(db).clear(conversation_id)  # long-term memories are NOT touched
     for cid in pending_ids:
-        svc.store.discard(cid)  # an approval for a cleared chat can no longer be used
+        svc.store.discard(cid)  # legacy in-memory entries, if any
+    svc.cancel_workflows(db, conversation_id)  # durable approvals of a cleared chat are dead
     return {"deleted": deleted}
 
 

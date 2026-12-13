@@ -58,6 +58,18 @@ function StepIcon({ status }) {
         <path d="M5 10h10" />
       </svg>
     );
+  if (status === "pending")
+    return (
+      <svg {...base} className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-label="pending">
+        <circle cx="10" cy="10" r="7" strokeDasharray="2 3" />
+      </svg>
+    );
+  if (status === "skipped")
+    return (
+      <svg {...base} className="mt-0.5 h-4 w-4 shrink-0 text-amber-500/70" aria-label="skipped">
+        <path d="M4 10h8M14 10l2-2M14 10l2 2" />
+      </svg>
+    );
   return (
     <svg {...base} className="mt-0.5 h-4 w-4 shrink-0 text-red-400" aria-label={status}>
       <path d="M5 5l10 10M15 5L5 15" />

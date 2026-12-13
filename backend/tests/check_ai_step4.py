@@ -244,8 +244,14 @@ check("10 cancel -> step cancelled, nothing closed", [s["status"] for s in r2["p
 
 c, f = build(tools(("open_app", {"app_name": "chrome"})), tools(("close_app", {"app_name": "notepad"})))
 ask(c, "x")
-c2, _ = build(fresh_db=False)
-check("11 after restart the waiting step shows as cancelled (expired)", [s["status"] for s in hist(c2)[1]["plan"]] == ["completed", "cancelled"])
+cid = hist(c)[1]["pending_action"]["confirmation_id"]
+c2, _ = build(fresh_db=False)  # restart: durable workflow state is reloaded
+check("11 after restart the waiting step is still pending",
+      [s["status"] for s in hist(c2)[1]["plan"]] == ["completed", "waiting_confirmation"], hist(c2)[1]["plan"])
+r2 = c2.post("/api/ai/agent/confirm", json={"confirmation_id": cid, "confirmed": True}).json()
+check("11 approve after restart resumes the workflow",
+      r2["status"] == "executed" and [s["status"] for s in r2["plan"]] == ["completed", "completed"]
+      and CALLS == [("open_app", "chrome"), ("close_app", "notepad")], r2)
 
 c, f = build(tools(("open_app", {"app_name": "chrome"})), tools(("delete_file", {"path": "C:/x"})))
 r = ask(c, "open chrome and delete x").json()

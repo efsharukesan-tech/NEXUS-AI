@@ -1,8 +1,8 @@
 """Smart Routines API (Phase 4 Step 3).
 
 All validation and storage live in `app.services.routine_service`; these routes
-only translate HTTP. Execution endpoints are added in the next stage on top of
-the same service, without a second executor.
+only translate HTTP. A run goes through the same workflow graph, permission gate
+and approval store as the AI agent, never a second executor.
 """
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session

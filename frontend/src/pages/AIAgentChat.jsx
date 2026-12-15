@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../services/api";
 import { usePersistentState, useSpeechInput, useSpeechOutput } from "../hooks/useVoice";
 import ErrorBanner from "../components/ErrorBanner";
+import PlanCard from "../components/PlanCard";
+import ApprovalCard from "../components/ApprovalCard";
 
 const BADGE = {
   success: "bg-emerald-500/15 text-emerald-300",
@@ -25,115 +27,6 @@ function ToolBadges({ runs }) {
           {r.action.replace(/_/g, " ")} · {r.status.replace(/_/g, " ")}
         </span>
       ))}
-    </div>
-  );
-}
-
-/* ---------- Execution plan ---------- */
-function StepIcon({ status }) {
-  const base = {
-    viewBox: "0 0 20 20",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 2,
-    strokeLinecap: "round",
-    strokeLinejoin: "round",
-  };
-  if (status === "completed")
-    return (
-      <svg {...base} className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" aria-label="completed">
-        <path d="M4 10.5l4 4 8-9" />
-      </svg>
-    );
-  if (status === "waiting_confirmation")
-    return (
-      <svg {...base} className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-label="waiting for approval">
-        <circle cx="10" cy="10" r="7" />
-        <path d="M10 6v4l3 2" />
-      </svg>
-    );
-  if (status === "cancelled")
-    return (
-      <svg {...base} className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-label="cancelled">
-        <path d="M5 10h10" />
-      </svg>
-    );
-  if (status === "pending")
-    return (
-      <svg {...base} className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-label="pending">
-        <circle cx="10" cy="10" r="7" strokeDasharray="2 3" />
-      </svg>
-    );
-  if (status === "skipped")
-    return (
-      <svg {...base} className="mt-0.5 h-4 w-4 shrink-0 text-amber-500/70" aria-label="skipped">
-        <path d="M4 10h8M14 10l2-2M14 10l2 2" />
-      </svg>
-    );
-  return (
-    <svg {...base} className="mt-0.5 h-4 w-4 shrink-0 text-red-400" aria-label={status}>
-      <path d="M5 5l10 10M15 5L5 15" />
-    </svg>
-  );
-}
-
-function PlanCard({ plan }) {
-  if (!plan?.length) return null;
-  return (
-    <div className="mt-3 rounded-md border border-line bg-ink/40 p-3">
-      <div className="mb-2 text-xs font-medium text-slate-400">Execution plan · {plan.length} steps</div>
-      <ol className="space-y-1.5">
-        {plan.map((s) => (
-          <li key={s.step} className="flex items-start gap-2">
-            <StepIcon status={s.status} />
-            <div className="min-w-0 text-xs text-slate-200">
-              <span className="text-slate-500">{s.step}.</span> {s.summary}
-              <span className="ml-1.5 rounded bg-line px-1 py-0.5 text-[10px] text-slate-400">
-                {s.action.replace(/_/g, " ")}
-              </span>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
-/* ---------- Approval card ---------- */
-const STATE_TEXT = {
-  approved: "Approved",
-  rejected: "Cancelled",
-  expired: "Expired. Ask NEXUS again.",
-  blocked: "Blocked",
-};
-
-function ApprovalCard({ msg, busy, onDecide }) {
-  const p = msg.pending_action;
-  if (!p) return null;
-  return (
-    <div className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
-      <div className="text-xs font-medium text-amber-300">Approval needed</div>
-      <div className="mt-1 text-sm text-slate-200">{p.description}</div>
-      {msg.pending_state === "waiting" ? (
-        <div className="mt-3 flex gap-2">
-          <button
-            disabled={busy}
-            onClick={() => onDecide(p.confirmation_id, true)}
-            className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-ink hover:opacity-90 disabled:opacity-50"
-          >
-            {busy ? "Working…" : "Approve"}
-          </button>
-          <button
-            disabled={busy}
-            onClick={() => onDecide(p.confirmation_id, false)}
-            className="rounded-md border border-line px-3 py-1 text-xs text-slate-300 hover:bg-line disabled:opacity-50"
-          >
-            Cancel
-          </button>
-        </div>
-      ) : (
-        <div className="mt-2 text-xs text-slate-400">{STATE_TEXT[msg.pending_state] || msg.pending_state}</div>
-      )}
     </div>
   );
 }

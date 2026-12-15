@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timezone
 from typing import List, Optional, Tuple
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import inspect, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -34,10 +34,25 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _ensure_tables(bind) -> None:
-    """Cheap and idempotent; no process-level cache so a fresh engine always works."""
+def ensure_schema(bind) -> None:
+    """Create the workflow tables and add the Phase 4 Step 3 routine columns.
+
+    Idempotent and non-destructive, in the same style as `conversation_store`:
+    an older database is upgraded in place, with every existing row and pending
+    approval preserved. No process-level cache, so a fresh engine always works.
+    """
     AgentWorkflow.__table__.create(bind=bind, checkfirst=True)
     AgentWorkflowStep.__table__.create(bind=bind, checkfirst=True)
+    columns = {c["name"] for c in inspect(bind).get_columns(AgentWorkflow.__tablename__)}
+    with bind.begin() as conn:
+        if "routine_id" not in columns:
+            conn.execute(text("ALTER TABLE agent_workflows ADD COLUMN routine_id INTEGER"))
+        if "routine_name" not in columns:
+            conn.execute(text("ALTER TABLE agent_workflows ADD COLUMN routine_name VARCHAR(60)"))
+
+
+def _ensure_tables(bind) -> None:
+    ensure_schema(bind)
 
 
 class WorkflowStore:
@@ -68,6 +83,8 @@ class WorkflowStore:
         row.thread_id = state.get("thread_id") or execution_id
         row.conversation_id = state.get("conversation_id") or "default"
         row.status = status
+        row.routine_id = state.get("routine_id")
+        row.routine_name = state.get("routine_name")
         row.state_json = json.dumps(state, default=str)
         row.pending_confirmation_id = pending.get("confirmation_id") if pending else None
         row.pending_signature = pending.get("signature") if pending else None

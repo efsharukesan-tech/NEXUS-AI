@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../services/api";
 import StatCard from "../components/StatCard";
 import ErrorBanner from "../components/ErrorBanner";
+import SmartRoutines from "../components/SmartRoutines";
 
 function formatUptime(s) {
   const h = Math.floor(s / 3600);
@@ -44,6 +45,8 @@ export default function Overview() {
             <StatCard label="Pending" value={status.pending_tasks} />
             <StatCard label="Backend" value={status.backend} hint={`Database ${status.database}`} />
           </div>
+
+          <SmartRoutines />
 
           <div className="mt-6 grid gap-4 lg:grid-cols-2">
             <section className="rounded-lg border border-line bg-panel p-4">

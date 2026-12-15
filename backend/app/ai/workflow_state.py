@@ -12,7 +12,8 @@ RESULT_CHARS = 3000
 DATA_CHARS = 20000
 
 # Statuses that mean "this workflow will not continue without a new user action".
-TERMINAL_STATUSES = frozenset({"completed", "reply", "blocked", "error", "cancelled", "partial", "expired"})
+TERMINAL_STATUSES = frozenset({"completed", "reply", "blocked", "error", "cancelled",
+                               "partial", "expired", "failed"})
 
 
 class WorkflowState(TypedDict, total=False):
@@ -22,6 +23,10 @@ class WorkflowState(TypedDict, total=False):
     execution_id: str
     conversation_id: str
     command: str
+    # "chat" for a model-driven request, "routine" for a 1-click run.
+    source: str
+    routine_id: Optional[int]
+    routine_name: Optional[str]
 
     # LLM transcript, including the assistant tool_calls and every tool result.
     messages: List[dict]
@@ -45,6 +50,11 @@ class WorkflowState(TypedDict, total=False):
     # Client-safe approval card (same fields as the legacy pending_action).
     pending_action: Optional[dict]
     approved_result: Optional[dict]
+    # Set when a chat turn starts a routine that pauses for approval. The routine
+    # owns the approval token; this workflow only carries it to the UI.
+    delegated_pending: Optional[dict]
+    delegated_execution_id: Optional[str]
+    delegated_plan: List[dict]
 
     completed_steps: List[int]
     cancelled_steps: List[int]
@@ -114,6 +124,9 @@ def new_workflow_state(
         "execution_id": execution_id,
         "conversation_id": conversation_id,
         "command": command,
+        "source": "chat",
+        "routine_id": None,
+        "routine_name": None,
         "messages": messages,
         "runs": [],
         "queue": [],
@@ -128,6 +141,9 @@ def new_workflow_state(
         "pending_approval": None,
         "pending_action": None,
         "approved_result": None,
+        "delegated_pending": None,
+        "delegated_execution_id": None,
+        "delegated_plan": [],
         "completed_steps": [],
         "cancelled_steps": [],
         "failed_steps": [],
@@ -171,6 +187,8 @@ def _plan_rows(runs: List[dict], pending_state: Optional[str] = None) -> List[di
             status, summary = "cancelled", f"Cancelled: {desc}"
         elif st == "skipped":
             status, summary = "skipped", msg or f"Skipped: {desc}"
+        elif st == "pending":
+            status, summary = "pending", msg or f"Pending: {desc}"
         else:
             status, summary = "failed", msg or f"Failed: {desc}"
         rows.append({"step": i, "action": r.get("action", "?"), "summary": summary[:200], "status": status})
@@ -178,12 +196,12 @@ def _plan_rows(runs: List[dict], pending_state: Optional[str] = None) -> List[di
 
 
 def build_plan(runs: List[dict], pending_state: Optional[str] = None,
-               extra_pending: Optional[List[dict]] = None) -> List[dict]:
+               extra_pending: Optional[List[dict]] = None, min_steps: int = 2) -> List[dict]:
     """Public plan array. `runs` are real executions; `extra_pending` are model
     tool calls that are already queued but not reached yet."""
     runs = runs or []
     extra_pending = extra_pending or []
-    if len(runs) + len(extra_pending) < 2:
+    if len(runs) + len(extra_pending) < max(1, min_steps):
         return []
     rows = _plan_rows(runs, pending_state)
     for entry in extra_pending:
@@ -195,7 +213,11 @@ def build_plan(runs: List[dict], pending_state: Optional[str] = None,
 
 
 def plan_from_state(state: dict, pending_state: Optional[str] = None) -> List[dict]:
+    routine = state.get("source") == "routine"
     extra: List[dict] = []
-    if state.get("status") == "awaiting_approval":
+    # A routine already has one pre-seeded run per step, so adding its queue
+    # would duplicate rows. Chat workflows only learn about queued steps now.
+    if state.get("status") == "awaiting_approval" and not routine:
         extra = list(state.get("queue") or [])
-    return build_plan(list(state.get("runs") or []), pending_state, extra)
+    return build_plan(list(state.get("runs") or []), pending_state, extra,
+                      min_steps=1 if routine else 2)

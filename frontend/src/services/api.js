@@ -54,4 +54,17 @@ export const api = {
   addMemory: (category, content) =>
     request("/ai/memories", { method: "POST", body: JSON.stringify({ category, content }) }),
   deleteMemory: (id) => request(`/ai/memories/${id}`, { method: "DELETE" }),
+
+  // ---- Phase 4 Step 3: Smart Routines ----
+  routines: () => request("/routines"),
+  routineTools: () => request("/routines/tools"),
+  createRoutine: (data) =>
+    request("/routines", { method: "POST", body: JSON.stringify(data) }),
+  updateRoutine: (id, data) =>
+    request(`/routines/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+  deleteRoutine: (id) => request(`/routines/${id}`, { method: "DELETE" }),
+  runRoutine: (id) => request(`/routines/${id}/run`, { method: "POST" }),
+  routineExecution: (executionId) =>
+    request(`/routines/executions/${encodeURIComponent(executionId)}`),
+  routineExecutions: (limit = 10) => request(`/routines/executions?limit=${limit}`),
 };

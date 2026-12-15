@@ -14,9 +14,11 @@ from langgraph.graph import END, START, StateGraph
 
 from app.ai.memory_tools import run_memory_tool
 from app.ai.openai_service import AIServiceError
+from app.ai.routine_tools import ROUTINE_REGISTRY, run_routine_tool
 from app.ai.tool_schemas import ToolArgumentError
 from app.ai.workflow_state import (
     RESULT_CHARS,
+    TERMINAL_STATUSES,
     WorkflowState,
     describe,
     is_terminal,
@@ -43,6 +45,21 @@ def _parse_arguments(raw: Any) -> Optional[dict]:
     except (TypeError, ValueError):
         return None
     return value if isinstance(value, dict) else None
+
+
+def _pending_run(step: dict) -> dict:
+    """One pre-seeded plan row so a routine shows every step from step 1."""
+    return {"action": step["action"], "arguments": dict(step.get("arguments") or {}),
+            "status": "pending", "success": False, "message": "",
+            "permission_level": None, "data": None}
+
+
+def _store_run(runs: List[dict], run: dict, run_index: Optional[int]) -> None:
+    """Routines replace their pre-seeded row; chat flows append as before."""
+    if run_index is not None and 0 <= run_index < len(runs):
+        runs[run_index] = run
+    else:
+        runs.append(run)
 
 
 def _resource(name: str, args: dict) -> Optional[list]:
@@ -74,6 +91,37 @@ class WorkflowRunner:
         now = self.store.now()
         state = new_workflow_state(execution_id, execution_id, conversation_id, command,
                                    messages, now, now + self.max_seconds)
+        self.store.save(state)
+        return self._run(state, allow_errors=False)
+
+    def start_routine(self, execution_id: str, conversation_id: str, routine, steps: List[dict]) -> dict:
+        """Run a stored routine as a pre-filled queue: same graph, same permissions.
+
+        No model is called and no approval is invented; Level 2 steps pause exactly
+        like a chat step, and Level 3 steps are still refused by the executor.
+        """
+        now = self.store.now()
+        state = new_workflow_state(execution_id, execution_id, conversation_id,
+                                   f"Run routine: {routine.name}", [], now, now + self.max_seconds)
+        state.update({
+            "source": "routine",
+            "routine_id": routine.id,
+            "routine_name": routine.name,
+            "runs": [_pending_run(step) for step in steps],
+            "queue": [
+                {
+                    "tool_call_id": f"routine_{index + 1}",
+                    "name": step["action"],
+                    "raw_arguments": json.dumps(step.get("arguments") or {}, default=str),
+                    "params": dict(step.get("arguments") or {}),
+                    "run_index": index,
+                    "step_index": index + 1,
+                    "label": step.get("label"),
+                }
+                for index, step in enumerate(steps)
+            ],
+            "messages": [],
+        })
         self.store.save(state)
         return self._run(state, allow_errors=False)
 
@@ -221,6 +269,10 @@ class WorkflowRunner:
                 return {"next_action": "finalize"}
             if state.get("queue"):
                 return {"next_action": "permission"}
+            if state.get("source") == "routine":
+                # A routine is fully scripted: never call the model just because
+                # its queue is empty. The finalize node writes the summary.
+                return {"next_action": "finalize"}
             if state.get("segment_calls", 0) >= self.max_segment_calls:
                 return {"status": "error",
                         "reply": "I stopped after several steps without finishing. Please try a simpler request."}
@@ -289,20 +341,41 @@ class WorkflowRunner:
                 res = _resource(name, entry.get("params") or {})
                 if res:
                     resources.append(res)
-                return {"queue": queue, "runs": runs, "messages": messages,
-                        "cancelled_steps": list(state.get("cancelled_steps") or []) + [entry.get("step_index")],
-                        "cancelled_resources": resources, "pending_approval": None,
-                        "pending_action": None, "next_action": "load_step"}
+                updates = {"queue": queue, "runs": runs, "messages": messages,
+                           "cancelled_steps": list(state.get("cancelled_steps") or []) + [entry.get("step_index")],
+                           "cancelled_resources": resources, "pending_approval": None,
+                           "pending_action": None, "next_action": "load_step"}
+                if state.get("source") == "routine":
+                    # A cancelled routine stops; unlike chat, it does not continue
+                    # with the independent steps that are still queued.
+                    for rest in queue:
+                        idx = rest.get("run_index")
+                        if idx is None or not (0 <= int(idx) < len(runs)):
+                            continue
+                        if runs[int(idx)].get("status") == "pending":
+                            runs[int(idx)] = {
+                                "action": str(rest.get("name") or "?"),
+                                "arguments": dict(rest.get("params") or {}),
+                                "status": "skipped", "success": False,
+                                "message": "Skipped because you cancelled the routine.",
+                                "permission_level": None, "data": None,
+                            }
+                    updates.update({
+                        "queue": [], "status": "cancelled",
+                        "reply": "Okay, cancelled. The routine stopped and the remaining steps were skipped.",
+                    })
+                return updates
 
             # A queued step that targets the same app/file/folder as a cancelled one is skipped.
             if not entry.get("resume"):
                 target = _resource(name, _parse_arguments(entry.get("raw_arguments")) or {})
                 if target and target in (state.get("cancelled_resources") or []):
                     desc = describe(name, _parse_arguments(entry.get("raw_arguments")) or {})
-                    runs.append({"action": name, "arguments": _parse_arguments(entry.get("raw_arguments")) or {},
-                                 "status": "skipped", "success": False,
-                                 "message": f"Skipped because an earlier step was cancelled: {desc}",
-                                 "permission_level": None, "data": None})
+                    _store_run(runs, {"action": name, "arguments": _parse_arguments(entry.get("raw_arguments")) or {},
+                                      "status": "skipped", "success": False,
+                                      "message": f"Skipped because an earlier step was cancelled: {desc}",
+                                      "permission_level": None, "data": None},
+                               entry.get("run_index"))
                     self._feed(messages, entry.get("tool_call_id", ""),
                                {"success": False, "status": "skipped",
                                 "message": "Skipped because a step it depends on was cancelled."})
@@ -320,8 +393,9 @@ class WorkflowRunner:
             raw = _parse_arguments(entry.get("raw_arguments"))
             if raw is None:
                 msg = "Invalid arguments: Expecting a JSON object."
-                runs.append({"action": name, "arguments": {}, "status": "invalid_arguments",
-                             "success": False, "message": msg, "permission_level": None, "data": None})
+                _store_run(runs, {"action": name, "arguments": {}, "status": "invalid_arguments",
+                                  "success": False, "message": msg, "permission_level": None, "data": None},
+                           entry.get("run_index"))
                 self._feed(messages, entry.get("tool_call_id", ""),
                            {"success": False, "status": "invalid_arguments", "message": msg})
                 queue.pop(0)
@@ -331,8 +405,9 @@ class WorkflowRunner:
                 params = catalog.validate(name, raw)
             except ToolArgumentError as exc:
                 msg = f"Invalid arguments: {exc}"
-                runs.append({"action": name, "arguments": {}, "status": "invalid_arguments",
-                             "success": False, "message": msg, "permission_level": None, "data": None})
+                _store_run(runs, {"action": name, "arguments": {}, "status": "invalid_arguments",
+                                  "success": False, "message": msg, "permission_level": None, "data": None},
+                           entry.get("run_index"))
                 self._feed(messages, entry.get("tool_call_id", ""),
                            {"success": False, "status": "invalid_arguments", "message": msg})
                 queue.pop(0)
@@ -348,11 +423,12 @@ class WorkflowRunner:
 
             perm = executor_mod.check_permission(name, confirmed=approved)
             if perm.get("requires_confirmation") and not approved:
-                if self._already_done(entry, state):
+                if state.get("source") != "routine" and self._already_done(entry, state):
                     desc = describe(name, params)
-                    runs.append({"action": name, "arguments": params, "status": "skipped",
-                                 "success": False, "message": f"Already completed: {desc}",
-                                 "permission_level": perm.get("level"), "data": None})
+                    _store_run(runs, {"action": name, "arguments": params, "status": "skipped",
+                                      "success": False, "message": f"Already completed: {desc}",
+                                      "permission_level": perm.get("level"), "data": None},
+                               entry.get("run_index"))
                     self._feed(messages, entry.get("tool_call_id", ""),
                                {"success": False, "status": "skipped",
                                 "message": "This action was already completed earlier, so it was not repeated."})
@@ -370,8 +446,9 @@ class WorkflowRunner:
             res = executor_mod.execute_action(self.db, entry["name"], entry.get("params") or {},
                                               state.get("command") or "", confirmed=False)
             runs = list(state.get("runs") or [])
-            runs.append(run_record(entry["name"], entry.get("params") or {}, res))
-            run_index = len(runs) - 1
+            idx = int(entry["run_index"]) if entry.get("run_index") is not None else None
+            _store_run(runs, run_record(entry["name"], entry.get("params") or {}, res), idx)
+            run_index = idx if idx is not None and 0 <= idx < len(runs) else len(runs) - 1
             step_index = run_index + 1
             confirmation_id = secrets.token_urlsafe(16)
             desc = describe(entry["name"], entry.get("params") or {})
@@ -408,7 +485,8 @@ class WorkflowRunner:
             res = executor_mod.execute_action(self.db, entry["name"], entry.get("params") or {},
                                               state.get("command") or "", confirmed=False)
             runs = list(state.get("runs") or [])
-            runs.append(run_record(entry["name"], entry.get("params") or {}, res))
+            _store_run(runs, run_record(entry["name"], entry.get("params") or {}, res),
+                       int(entry["run_index"]) if entry.get("run_index") is not None else None)
             queue.pop(0)
             return {"runs": runs, "queue": queue, "status": "blocked",
                     "reply": f"I can't do that. {res.get('message', '')}".strip(),
@@ -422,7 +500,7 @@ class WorkflowRunner:
             name = entry["name"]
             params = entry.get("params") or {}
             approved = entry.get("resume") == "approve"
-            run_index = int(entry["run_index"]) if approved else len(runs)
+            run_index = int(entry["run_index"]) if entry.get("run_index") is not None else len(runs)
             step_index = run_index + 1
 
             signature = step_signature(state["execution_id"], step_index, name, params)
@@ -430,10 +508,7 @@ class WorkflowRunner:
                 run = {"action": name, "arguments": params, "status": "failed", "success": False,
                        "message": "This step was already started before a restart, so it was not run again.",
                        "permission_level": None, "data": None}
-                if run_index < len(runs):
-                    runs[run_index] = run
-                else:
-                    runs.append(run)
+                _store_run(runs, run, run_index if 0 <= run_index < len(runs) else None)
                 self._feed(messages, entry.get("tool_call_id", ""),
                            {"success": False, "status": "failed", "message": run["message"]})
                 queue.pop(0)
@@ -441,17 +516,18 @@ class WorkflowRunner:
                         "execution_error": run["message"], "next_action": "load_step"}
 
             if entry.get("internal"):
-                res = run_memory_tool(self.db, name, params)
+                if name in ROUTINE_REGISTRY:
+                    res = run_routine_tool(self.db, name, params, service,
+                                           state.get("conversation_id") or "default")
+                else:
+                    res = run_memory_tool(self.db, name, params)
             else:
                 res = executor_mod.execute_action(self.db, name, params,
                                                   state.get("command") or "", confirmed=approved)
             store.finish_step(state["execution_id"], step_index, str(res.get("status", "failed")))
             run = run_record(name, params, res)
 
-            if run_index < len(runs):
-                runs[run_index] = run
-            else:
-                runs.append(run)
+            _store_run(runs, run, run_index if 0 <= run_index < len(runs) else None)
             queue.pop(0)
 
             if res.get("status") == "confirmation_required":
@@ -467,6 +543,17 @@ class WorkflowRunner:
                                        "next_action": "update_state"}
             if approved:
                 updates["approved_result"] = run
+            delegated = res.get("delegated") if entry.get("internal") else None
+            if delegated:
+                # The routine owns the approval token. Finish this chat turn now so
+                # no model call happens and no second token is created.
+                updates.update({
+                    "status": "completed",
+                    "reply": res.get("message") or "The routine needs your approval.",
+                    "delegated_pending": delegated.get("pending_action"),
+                    "delegated_execution_id": delegated.get("execution_id"),
+                    "delegated_plan": delegated.get("plan") or [],
+                })
             return updates
 
         def update_state(state: dict) -> dict:
@@ -482,9 +569,20 @@ class WorkflowRunner:
 
         def finalize(state: dict) -> dict:
             status = state.get("status") or "completed"
-            runs = list(state.get("runs") or [])
+            runs = [dict(run) for run in (state.get("runs") or [])]
             queue = list(state.get("queue") or [])
-            if status in ("blocked", "error", "cancelled", "partial") and queue:
+            if state.get("source") == "routine":
+                # A routine has one pre-seeded row per step: mark unfinished rows
+                # skipped instead of appending duplicates for its remaining queue.
+                if status not in TERMINAL_STATUSES:
+                    failed = any(r.get("status") in ("failed", "invalid_arguments") for r in runs)
+                    status = "failed" if failed else "completed"
+                for run in runs:
+                    if run.get("status") == "pending":
+                        run.update({"status": "skipped", "success": False,
+                                    "message": "Not run because the routine stopped."})
+                queue = []
+            elif status in ("blocked", "error", "cancelled", "partial") and queue:
                 for entry in queue:
                     args = _parse_arguments(entry.get("raw_arguments")) or {}
                     runs.append({"action": entry.get("name", "?"), "arguments": args,
@@ -493,14 +591,20 @@ class WorkflowRunner:
                                  "permission_level": None, "data": None})
                 queue = []
             reply = state.get("reply") or self._summary(runs)
+            delegated = state.get("delegated_pending")
             return {"runs": runs, "queue": queue, "status": status, "reply": reply,
-                    "final_response": reply, "pending_action": None, "pending_approval": None,
-                    "next_action": "finalize"}
+                    "final_response": reply,
+                    "pending_action": delegated if delegated else None,
+                    "pending_approval": None, "next_action": "finalize"}
 
         def route_load(state: dict) -> str:
             if is_terminal(state):
                 return "finalize"
-            return "permission" if state.get("queue") else "model"
+            if state.get("queue"):
+                return "permission"
+            if state.get("source") == "routine" or state.get("next_action") == "finalize":
+                return "finalize"
+            return "model"
 
         def route_model(state: dict) -> str:
             return "finalize" if is_terminal(state) else "load_step"

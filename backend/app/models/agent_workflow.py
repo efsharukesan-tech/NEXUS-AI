@@ -24,6 +24,9 @@ class AgentWorkflow(Base):
     # running | awaiting_approval | processing | completed | reply | blocked | error | cancelled | expired
     status = Column(String(30), nullable=False, index=True, default="running")
     state_json = Column(Text, nullable=False)
+    # Phase 4 Step 3: set when this execution was started by a routine.
+    routine_id = Column(Integer, nullable=True, index=True)
+    routine_name = Column(String(60), nullable=True)
     pending_confirmation_id = Column(String(64), nullable=True, unique=True, index=True)
     pending_signature = Column(String(64), nullable=True)
     approval_expires_at = Column(Float, nullable=True)

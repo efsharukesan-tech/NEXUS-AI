@@ -6,19 +6,35 @@ import Tasks from "./pages/Tasks";
 import LaptopControl from "./pages/LaptopControl";
 import Knowledge from "./pages/Knowledge";
 import Observability from "./pages/Observability";
+import Remote from "./pages/Remote";
+import MobileCompanion from "./pages/MobileCompanion";
 import { api } from "./services/api";
 
+function isMobileRoute() {
+  if (typeof window === "undefined") return false;
+  const path = window.location.pathname.replace(/\/+$/, "");
+  if (path === "/mobile") return true;
+  const params = new URLSearchParams(window.location.search);
+  return params.get("mode") === "mobile";
+}
+
 export default function App() {
+  const [mobile] = useState(isMobileRoute);
   const [page, setPage] = useState("overview");
   const [online, setOnline] = useState(false);
 
   useEffect(() => {
+    if (mobile) return undefined;
     const check = () =>
       api.health().then(() => setOnline(true)).catch(() => setOnline(false));
     check();
     const t = setInterval(check, 5000);
     return () => clearInterval(t);
-  }, []);
+  }, [mobile]);
+
+  if (mobile) {
+    return <MobileCompanion />;
+  }
 
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
@@ -30,6 +46,7 @@ export default function App() {
         {page === "laptop" && <LaptopControl />}
         {page === "knowledge" && <Knowledge />}
         {page === "observability" && <Observability />}
+        {page === "remote" && <Remote />}
       </main>
     </div>
   );

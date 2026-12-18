@@ -19,7 +19,7 @@ from app.ai.workflow_state import permission_number
 from app.models.agent_workflow import AgentWorkflow, AgentWorkflowStep
 
 EXECUTION_STATUSES = ("completed", "failed", "paused_for_approval", "cancelled", "blocked", "running")
-EXECUTION_SOURCES = ("chat", "routine", "replay")
+EXECUTION_SOURCES = ("chat", "routine", "replay", "remote")
 REPLAYABLE_STATUSES = ("completed", "failed", "blocked")
 
 _WORKFLOW_STATUS = {
@@ -186,8 +186,8 @@ def _build_steps(db: Session, row: AgentWorkflow, state: Dict[str, Any],
             "message": str(run.get("message") or ""),
         })
 
-    # Chat workflows can still have queued tool calls after a pause; show them as pending.
-    if source == "chat" and workflow_status in ("paused_for_approval", "running"):
+    # Chat and remote workflows can still have queued tool calls after a pause; show them as pending.
+    if source in ("chat", "remote") and workflow_status in ("paused_for_approval", "running"):
         next_index = len(steps) + 1
         for entry in state.get("queue") or []:
             while next_index in used:

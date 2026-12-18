@@ -5,6 +5,7 @@ const items = [
   { id: "laptop", label: "Laptop Control" },
   { id: "knowledge", label: "Knowledge" },
   { id: "observability", label: "Observability" },
+  { id: "remote", label: "Remote" },
 ];
 
 export default function Sidebar({ page, setPage, online }) {

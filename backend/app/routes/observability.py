@@ -18,7 +18,7 @@ from app.services import observability_service as svc
 router = APIRouter(prefix="/api/observability", tags=["Observability"])
 
 ExecutionStatus = Literal["completed", "failed", "paused_for_approval", "cancelled", "blocked", "running"]
-ExecutionSource = Literal["chat", "routine", "replay"]
+ExecutionSource = Literal["chat", "routine", "replay", "remote"]
 
 
 def _http(exc: svc.ObservabilityError) -> HTTPException:

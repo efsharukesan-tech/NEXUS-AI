@@ -1,4 +1,15 @@
-const BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000/api";
+function resolveApiBase() {
+  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host && host !== "127.0.0.1" && host !== "localhost") {
+      return `http://${host}:8000/api`;
+    }
+  }
+  return "http://127.0.0.1:8000/api";
+}
+
+const BASE = resolveApiBase();
 
 async function request(path, options = {}) {
   const isForm = typeof FormData !== "undefined" && options.body instanceof FormData;
@@ -7,7 +18,7 @@ async function request(path, options = {}) {
     : { "Content-Type": "application/json", ...(options.headers || {}) };
   let res;
   try {
-    res = await fetch(BASE + path, { headers, ...options });
+    res = await fetch(BASE + path, { ...options, headers });
   } catch {
     throw new Error("Cannot reach the backend. Is it running on port 8000?");
   }
@@ -18,9 +29,15 @@ async function request(path, options = {}) {
       if (typeof data.detail === "string") msg = data.detail;
       else if (Array.isArray(data.detail)) msg = data.detail[0]?.msg || msg;
     } catch {}
-    throw new Error(msg);
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
   }
   return res.status === 204 ? null : res.json();
+}
+
+function bearerHeaders(token) {
+  return { Authorization: `Bearer ${token}` };
 }
 
 export const api = {
@@ -100,5 +117,38 @@ export const api = {
     request("/knowledge/search", {
       method: "POST",
       body: JSON.stringify({ query, top_k: topK }),
+    }),
+
+  // ---- Phase 5 Step 3: secure LAN mobile remote control ----
+  remoteInfo: () => request("/remote/info"),
+  remotePairStart: () => request("/remote/pair/start", { method: "POST" }),
+  remoteSessions: () => request("/remote/sessions"),
+  remoteRevokeSession: (sessionId) =>
+    request(`/remote/sessions/${sessionId}`, { method: "DELETE" }),
+  remoteRevokeAll: () => request("/remote/sessions/revoke-all", { method: "POST" }),
+
+  remotePairVerify: (code, deviceName) =>
+    request("/remote/pair/verify", {
+      method: "POST",
+      body: JSON.stringify({ code, device_name: deviceName }),
+    }),
+  remoteStatus: (token) =>
+    request("/remote/status", { headers: bearerHeaders(token) }),
+  remoteRunRoutine: (token, routineId) =>
+    request(`/remote/routines/${routineId}/run`, {
+      method: "POST",
+      headers: bearerHeaders(token),
+    }),
+  remoteChat: (token, message) =>
+    request("/remote/chat", {
+      method: "POST",
+      headers: bearerHeaders(token),
+      body: JSON.stringify({ message }),
+    }),
+  remoteConfirm: (token, confirmationId, confirmed) =>
+    request("/remote/confirm", {
+      method: "POST",
+      headers: bearerHeaders(token),
+      body: JSON.stringify({ confirmation_id: confirmationId, confirmed }),
     }),
 };

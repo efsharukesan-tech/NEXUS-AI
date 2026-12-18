@@ -3,6 +3,7 @@ const items = [
   { id: "chat", label: "AI Assistant" },
   { id: "tasks", label: "Daily Tasks" },
   { id: "laptop", label: "Laptop Control" },
+  { id: "knowledge", label: "Knowledge" },
   { id: "observability", label: "Observability" },
 ];
 

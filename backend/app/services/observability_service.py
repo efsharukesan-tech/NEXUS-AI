@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
+from app.ai.knowledge_tools import KNOWLEDGE_REGISTRY
 from app.ai.memory_tools import MEMORY_REGISTRY
 from app.ai.routine_tools import ROUTINE_REGISTRY
 from app.ai.workflow_state import permission_number
@@ -44,7 +45,9 @@ _STATUS_FILTER_RAW = {
     "running": ("running", "processing"),
 }
 
-_INTERNAL_ACTIONS = frozenset({*MEMORY_REGISTRY.keys(), *ROUTINE_REGISTRY.keys()})
+_INTERNAL_ACTIONS = frozenset({
+    *MEMORY_REGISTRY.keys(), *ROUTINE_REGISTRY.keys(), *KNOWLEDGE_REGISTRY.keys(),
+})
 
 
 class ObservabilityError(Exception):

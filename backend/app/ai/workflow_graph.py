@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from langgraph.graph import END, START, StateGraph
 
+from app.ai.knowledge_tools import KNOWLEDGE_REGISTRY, run_knowledge_tool
 from app.ai.memory_tools import run_memory_tool
 from app.ai.openai_service import AIServiceError
 from app.ai.routine_tools import ROUTINE_REGISTRY, run_routine_tool
@@ -581,7 +582,9 @@ class WorkflowRunner:
 
             started_at = store.now()
             if entry.get("internal"):
-                if name in ROUTINE_REGISTRY:
+                if name in KNOWLEDGE_REGISTRY:
+                    res = run_knowledge_tool(self.db, name, params)
+                elif name in ROUTINE_REGISTRY:
                     res = run_routine_tool(self.db, name, params, service,
                                            state.get("conversation_id") or "default")
                 else:

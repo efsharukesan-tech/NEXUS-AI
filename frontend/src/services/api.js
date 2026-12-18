@@ -1,12 +1,13 @@
 const BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000/api";
 
 async function request(path, options = {}) {
+  const isForm = typeof FormData !== "undefined" && options.body instanceof FormData;
+  const headers = isForm
+    ? { ...(options.headers || {}) }
+    : { "Content-Type": "application/json", ...(options.headers || {}) };
   let res;
   try {
-    res = await fetch(BASE + path, {
-      headers: { "Content-Type": "application/json" },
-      ...options,
-    });
+    res = await fetch(BASE + path, { headers, ...options });
   } catch {
     throw new Error("Cannot reach the backend. Is it running on port 8000?");
   }
@@ -83,4 +84,21 @@ export const api = {
     request(`/observability/executions/${encodeURIComponent(executionId)}`),
   replayExecution: (executionId) =>
     request(`/observability/executions/${encodeURIComponent(executionId)}/replay`, { method: "POST" }),
+
+  // ---- Phase 5 Step 2: local knowledge base (RAG) ----
+  knowledgeDocuments: () => request("/knowledge/documents"),
+  ingestKnowledgeText: (data) =>
+    request("/knowledge/ingest/text", { method: "POST", body: JSON.stringify(data) }),
+  ingestKnowledgeUpload: (file, title) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (title && title.trim()) form.append("title", title.trim());
+    return request("/knowledge/ingest/upload", { method: "POST", body: form });
+  },
+  deleteKnowledgeDocument: (id) => request(`/knowledge/documents/${id}`, { method: "DELETE" }),
+  searchKnowledge: (query, topK = 4) =>
+    request("/knowledge/search", {
+      method: "POST",
+      body: JSON.stringify({ query, top_k: topK }),
+    }),
 };

@@ -101,6 +101,10 @@ Every automation call—whether triggered from chat, voice, Smart Routines, Safe
 
 ## Quick Start (Windows 11, PowerShell)
 
+### 1-Click Windows Launch (After One-Time Setup)
+- Double-click **`start_nexus.bat`** to verify dependencies, launch the FastAPI backend (`0.0.0.0:8000`) and Vite frontend (`0.0.0.0:5173`) in separate titled windows, wait 3 seconds, and open `http://127.0.0.1:5173`.
+- Double-click **`stop_nexus.bat`** to cleanly terminate both servers (ports `8000` and `5173`) and close their terminal windows.
+
 ### 1. Configure Environment
 ```powershell
 Copy-Item .env.example .env

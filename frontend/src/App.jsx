@@ -4,6 +4,7 @@ import Overview from "./pages/Overview";
 import Chat from "./pages/AIAgentChat";
 import Tasks from "./pages/Tasks";
 import LaptopControl from "./pages/LaptopControl";
+import Observability from "./pages/Observability";
 import { api } from "./services/api";
 
 export default function App() {
@@ -26,6 +27,7 @@ export default function App() {
         {page === "chat" && <Chat />}
         {page === "tasks" && <Tasks />}
         {page === "laptop" && <LaptopControl />}
+        {page === "observability" && <Observability />}
       </main>
     </div>
   );

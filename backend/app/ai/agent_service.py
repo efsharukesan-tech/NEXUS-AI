@@ -173,6 +173,18 @@ class AgentService:
         runner = WorkflowRunner(self, db, max_segment_calls=MAX_STEPS)
         return runner.start_routine(execution_id, conversation_id, row, steps)
 
+    def start_replay(self, db: Session, replayed_from_execution_id: str, steps: List[dict],
+                     conversation_id: str = "observability") -> dict:
+        """Replay recorded automation steps on the same graph and permission gate.
+
+        No model is called. Every step is revalidated and rechecked by the existing
+        permission system; Level 2 still pauses for the existing approval endpoint.
+        """
+        execution_id = "replay_" + secrets.token_urlsafe(12)
+        runner = WorkflowRunner(self, db, max_segment_calls=MAX_STEPS)
+        return runner.start_replay(execution_id, conversation_id,
+                                   replayed_from_execution_id, steps)
+
     def _memory_block(self, db: Session) -> str:
         try:
             return MemoryStore(db).prompt_block()

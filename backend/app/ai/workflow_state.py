@@ -23,10 +23,12 @@ class WorkflowState(TypedDict, total=False):
     execution_id: str
     conversation_id: str
     command: str
-    # "chat" for a model-driven request, "routine" for a 1-click run.
+    # "chat" for a model-driven request, "routine" for a 1-click run, "replay"
+    # for a safe replay of previously recorded tool steps.
     source: str
     routine_id: Optional[int]
     routine_name: Optional[str]
+    replayed_from_execution_id: Optional[str]
 
     # LLM transcript, including the assistant tool_calls and every tool result.
     messages: List[dict]
@@ -106,6 +108,26 @@ def step_signature(execution_id: str, step_index: int, action: str, arguments: d
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
 
 
+def permission_number(value: Any) -> Optional[int]:
+    """Map legacy permission names (or ints) to the 1/2/3 telemetry scale."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value in (1, 2, 3) else None
+    text = str(value).strip().upper()
+    if text in ("1", "2", "3"):
+        return int(text)
+    if text == "INTERNAL" or "LEVEL_1" in text or "SAFE" in text:
+        return 1
+    if "LEVEL_2" in text or "CONFIRM" in text:
+        return 2
+    if "LEVEL_3" in text or "RESTRICTED" in text:
+        return 3
+    return None
+
+
 def is_terminal(state: dict) -> bool:
     return state.get("status") in TERMINAL_STATUSES
 
@@ -127,6 +149,7 @@ def new_workflow_state(
         "source": "chat",
         "routine_id": None,
         "routine_name": None,
+        "replayed_from_execution_id": None,
         "messages": messages,
         "runs": [],
         "queue": [],
@@ -213,7 +236,7 @@ def build_plan(runs: List[dict], pending_state: Optional[str] = None,
 
 
 def plan_from_state(state: dict, pending_state: Optional[str] = None) -> List[dict]:
-    routine = state.get("source") == "routine"
+    routine = state.get("source") in ("routine", "replay")
     extra: List[dict] = []
     # A routine already has one pre-seeded run per step, so adding its queue
     # would duplicate rows. Chat workflows only learn about queued steps now.

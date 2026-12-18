@@ -67,4 +67,20 @@ export const api = {
   routineExecution: (executionId) =>
     request(`/routines/executions/${encodeURIComponent(executionId)}`),
   routineExecutions: (limit = 10) => request(`/routines/executions?limit=${limit}`),
+
+  // ---- Phase 5 Step 1: observability + Safe Replay ----
+  observabilitySummary: () => request("/observability/summary"),
+  observabilityExecutions: ({ status = "", source = "", tool_name = "", limit = 50 } = {}) => {
+    const params = new URLSearchParams();
+    if (status) params.set("status", status);
+    if (source) params.set("source", source);
+    if (tool_name) params.set("tool_name", tool_name);
+    if (limit) params.set("limit", limit);
+    const query = params.toString();
+    return request(`/observability/executions${query ? `?${query}` : ""}`);
+  },
+  observabilityExecution: (executionId) =>
+    request(`/observability/executions/${encodeURIComponent(executionId)}`),
+  replayExecution: (executionId) =>
+    request(`/observability/executions/${encodeURIComponent(executionId)}/replay`, { method: "POST" }),
 };

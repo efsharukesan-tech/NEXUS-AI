@@ -3,6 +3,7 @@ const items = [
   { id: "chat", label: "AI Assistant" },
   { id: "tasks", label: "Daily Tasks" },
   { id: "laptop", label: "Laptop Control" },
+  { id: "observability", label: "Observability" },
 ];
 
 export default function Sidebar({ page, setPage, online }) {

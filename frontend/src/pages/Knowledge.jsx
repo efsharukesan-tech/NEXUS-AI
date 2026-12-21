@@ -24,6 +24,21 @@ function TypeBadge({ type }) {
   );
 }
 
+function isCapturedSource(source) {
+  return String(source || "").startsWith("capture:");
+}
+
+function CapturedBadge() {
+  return (
+    <span
+      title="Auto-indexed from the Quick Capture Inbox"
+      className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-emerald-300"
+    >
+      Captured
+    </span>
+  );
+}
+
 function fmtTime(value) {
   if (!value) return "";
   const raw = String(value);
@@ -262,6 +277,7 @@ function DocumentList({ docs, loading, error, confirmId, deletingId, onAskDelete
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="truncate text-sm font-medium text-white">{doc.title}</span>
                     <TypeBadge type={doc.file_type} />
+                    {isCapturedSource(doc.source_path) && <CapturedBadge />}
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
                     <span>
@@ -416,6 +432,7 @@ function SearchTester({ docs, onIndexedNeeded }) {
                       {hit.citation}
                     </span>
                     <TypeBadge type={hit.file_type} />
+                    {isCapturedSource(hit.source_path) && <CapturedBadge />}
                     <span className="text-[11px] text-slate-500">
                       doc #{hit.document_id} · chunk #{hit.chunk_index} · {hit.token_count} tokens
                     </span>

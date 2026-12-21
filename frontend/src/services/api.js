@@ -151,6 +151,12 @@ export const api = {
       headers: bearerHeaders(token),
       body: JSON.stringify({ confirmation_id: confirmationId, confirmed }),
     }),
+  remoteCapture: (token, data) =>
+    request("/remote/capture", {
+      method: "POST",
+      headers: bearerHeaders(token),
+      body: JSON.stringify(data),
+    }),
 
   // ---- Phase 6 Step 1: automated background routine scheduler ----
   schedules: () => request("/schedules"),
@@ -220,4 +226,20 @@ export const api = {
   deleteReminder: (id) =>
     request(`/reminders/${id}`, { method: "DELETE" }),
   briefing: () => request("/briefing"),
+
+  // ---- Phase 7 Step 2: quick capture inbox (auto-indexed into local RAG) ----
+  captures: ({ q = "", kind = "", tag = "", includeArchived = false } = {}) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (kind) params.set("kind", kind);
+    if (tag) params.set("tag", tag);
+    if (includeArchived) params.set("include_archived", "true");
+    const query = params.toString();
+    return request(`/captures${query ? `?${query}` : ""}`);
+  },
+  createCapture: (data) =>
+    request("/captures", { method: "POST", body: JSON.stringify(data) }),
+  updateCapture: (id, data) =>
+    request(`/captures/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteCapture: (id) => request(`/captures/${id}`, { method: "DELETE" }),
 };

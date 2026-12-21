@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.routes.agent_routes import PendingActionOut, PlanStepOut, ToolRunOut
 from app.schemas.alert import AlertEventOut
+from app.schemas.capture import CaptureCreate, CaptureOut
 from app.schemas.reminder import ReminderOut
 from app.schemas.routine import RoutineOut
 
@@ -78,6 +79,12 @@ class RemoteStatusOut(BaseModel):
     active_alerts: List[AlertEventOut] = Field(default_factory=list)
     due_reminders_count: int = 0
     upcoming_reminders: List[ReminderOut] = Field(default_factory=list)
+    captures_count: int = 0
+    recent_captures: List[CaptureOut] = Field(default_factory=list)
+
+
+class RemoteCaptureIn(CaptureCreate):
+    """Quick Capture payload from the paired mobile companion (same limits)."""
 
 
 class RemoteChatIn(BaseModel):

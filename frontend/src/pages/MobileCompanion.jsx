@@ -78,6 +78,9 @@ export default function MobileCompanion() {
   const [draft, setDraft] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
   const [confirmBusyId, setConfirmBusyId] = useState(null);
+  const [captureText, setCaptureText] = useState("");
+  const [captureBusy, setCaptureBusy] = useState(false);
+  const [captureNotice, setCaptureNotice] = useState("");
   const bottomRef = useRef(null);
 
   const disconnect = useCallback((reason = "") => {
@@ -85,6 +88,9 @@ export default function MobileCompanion() {
     setStatusData(null);
     setMessages([]);
     setDraft("");
+    setCaptureText("");
+    setCaptureNotice("");
+    setCaptureBusy(false);
     try {
       window.localStorage.removeItem(TOKEN_KEY);
     } catch {}
@@ -200,6 +206,28 @@ export default function MobileCompanion() {
       else setError(err.message);
     } finally {
       setChatBusy(false);
+    }
+  };
+
+  const handleCapture = async (e) => {
+    e.preventDefault();
+    const text = captureText.trim();
+    if (!text || captureBusy) return;
+    setCaptureBusy(true);
+    setCaptureNotice("");
+    setError("");
+    try {
+      const created = await api.remoteCapture(token, { content: text });
+      setCaptureText("");
+      setCaptureNotice(
+        `Saved to Inbox & indexed in Knowledge: ${created.title}`
+      );
+      await loadStatus();
+    } catch (err) {
+      if (err.status === 401) disconnect("Session revoked or expired. Please pair again.");
+      else setError(err.message);
+    } finally {
+      setCaptureBusy(false);
     }
   };
 
@@ -363,6 +391,48 @@ export default function MobileCompanion() {
             )}
           </div>
         )}
+
+        {/* Quick Capture Card */}
+        <section className="rounded-xl border border-line bg-panel p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              Quick Capture
+            </h2>
+            <span className="text-[10px] text-slate-500">
+              {statusData?.captures_count || 0} in Inbox
+            </span>
+          </div>
+          <form onSubmit={handleCapture} className="flex items-end gap-2">
+            <textarea
+              value={captureText}
+              onChange={(e) => {
+                setCaptureText(e.target.value);
+                if (captureNotice) setCaptureNotice("");
+              }}
+              rows={2}
+              maxLength={20000}
+              placeholder="Drop a note, link or #idea..."
+              aria-label="Quick capture note, link or idea"
+              className="min-w-0 flex-1 resize-none rounded-xl border border-line bg-ink px-3 py-2.5 text-sm text-white outline-none focus:border-accent"
+            />
+            <button
+              type="submit"
+              disabled={captureBusy || !captureText.trim()}
+              className="rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-ink active:scale-[0.98] disabled:opacity-40"
+            >
+              {captureBusy ? "Saving..." : "Save"}
+            </button>
+          </form>
+          {captureNotice && (
+            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[11px] text-emerald-300">
+              {captureNotice}
+            </div>
+          )}
+          <p className="text-[10px] leading-relaxed text-slate-500">
+            Notes, links, snippets and ideas are auto-classified, tagged and indexed into your Local
+            Knowledge base.
+          </p>
+        </section>
 
         {/* Live System Status Bar */}
         <section>

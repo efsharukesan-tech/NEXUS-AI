@@ -10,7 +10,8 @@ from app import models  # noqa: F401  (registers tables)
 from app.models import automation_log  # noqa: F401  (registers automation_logs table)
 from app.ai.conversation_store import ensure_schema as ensure_agent_schema
 from app.ai.workflow_store import ensure_schema as ensure_workflow_schema
-from app.routes import agent_routes, ai_routes, alerts, automation, chat, health, knowledge, observability, organizer, reminders, remote, routines, schedules, tasks
+from app.routes import agent_routes, ai_routes, alerts, automation, captures, chat, health, knowledge, observability, organizer, reminders, remote, routines, schedules, tasks
+from app.services.capture_service import ensure_capture_schema
 from app.services.knowledge_service import ensure_schema as ensure_knowledge_schema
 from app.services.organizer_service import ensure_organizer_schema
 from app.services.reminder_service import ensure_reminders_schema, is_reminders_enabled, reminder_loop
@@ -34,6 +35,7 @@ ensure_scheduler_schema(engine)
 ensure_watchdog_schema(engine)
 ensure_organizer_schema(engine)
 ensure_reminders_schema(engine)
+ensure_capture_schema(engine)
 with SessionLocal() as _seed_db:
     seed_builtins(_seed_db)
     seed_default_rules(_seed_db)
@@ -98,3 +100,4 @@ app.include_router(alerts.router)
 app.include_router(organizer.router)
 app.include_router(reminders.router)
 app.include_router(reminders.briefing_router)
+app.include_router(captures.router)

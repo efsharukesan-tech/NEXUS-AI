@@ -24,6 +24,7 @@ from app.schemas.remote import (
     PairStartOut,
     PairVerifyIn,
     PairVerifyOut,
+    RemoteCaptureIn,
     RemoteChatIn,
     RemoteChatOut,
     RemoteConfirmIn,
@@ -33,7 +34,9 @@ from app.schemas.remote import (
     RemoteStatusOut,
     RevokeAllOut,
 )
+from app.schemas.capture import CaptureOut
 from app.schemas.routine import RoutineExecutionOut
+from app.services import capture_service
 from app.services import reminder_service
 from app.services import remote_service as svc
 from app.services import routine_service
@@ -117,6 +120,7 @@ def remote_status(
     routines = routine_service.list_routines(db)
     alerts_info = watchdog_service.unacknowledged_summary(db, limit=5)
     reminders_info = reminder_service.upcoming_summary(db, limit=5)
+    captures_info = capture_service.capture_summary(db, limit=5)
     return RemoteStatusOut(
         **metrics,
         device_name=session.device_name,
@@ -125,7 +129,31 @@ def remote_status(
         active_alerts=alerts_info["events"],
         due_reminders_count=reminders_info["due_reminders_count"],
         upcoming_reminders=reminders_info["upcoming_reminders"],
+        captures_count=captures_info["captures_count"],
+        recent_captures=captures_info["recent_captures"],
     )
+
+
+@router.post("/capture", response_model=CaptureOut, status_code=status.HTTP_201_CREATED)
+def remote_capture(
+    data: RemoteCaptureIn,
+    db: Session = Depends(get_db),
+    session: RemoteSession = Depends(svc.require_remote_session),
+):
+    """Drop a quick note/link/snippet/idea from the phone into the Inbox + RAG index."""
+    try:
+        return capture_service.create_capture(
+            db,
+            kind=data.kind,
+            title=data.title,
+            content=data.content,
+            url=data.url,
+            tags=data.tags,
+            pinned=data.pinned,
+            source="mobile",
+        )
+    except capture_service.CaptureError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
 
 
 @router.post("/routines/{routine_id}/run", response_model=RoutineExecutionOut)

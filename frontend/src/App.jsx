@@ -4,6 +4,7 @@ import Overview from "./pages/Overview";
 import Chat from "./pages/AIAgentChat";
 import Tasks from "./pages/Tasks";
 import Reminders from "./pages/Reminders";
+import Inbox from "./pages/Inbox";
 import LaptopControl from "./pages/LaptopControl";
 import Knowledge from "./pages/Knowledge";
 import Observability from "./pages/Observability";
@@ -65,6 +66,7 @@ export default function App() {
         {page === "chat" && <Chat />}
         {page === "tasks" && <Tasks />}
         {page === "reminders" && <Reminders onCountChange={setReminderCount} />}
+        {page === "inbox" && <Inbox />}
         {page === "laptop" && <LaptopControl />}
         {page === "knowledge" && <Knowledge />}
         {page === "observability" && <Observability />}

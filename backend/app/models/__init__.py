@@ -11,8 +11,9 @@ from app.models.scheduled_routine import ScheduledRoutine
 from app.models.alert import AlertEvent, AlertRule
 from app.models.organizer import OrganizerMove, OrganizerRule, OrganizerRun
 from app.models.reminder import Reminder
+from app.models.capture import CaptureItem
 
 __all__ = ["Task", "ChatMessage", "AgentMessage", "UserMemory", "AutomationLog",
            "AgentWorkflow", "AgentWorkflowStep", "Routine", "KnowledgeDocument", "KnowledgeChunk",
            "RemotePairingCode", "RemoteSession", "ScheduledRoutine", "AlertRule", "AlertEvent",
-           "OrganizerRule", "OrganizerRun", "OrganizerMove", "Reminder"]
+           "OrganizerRule", "OrganizerRun", "OrganizerMove", "Reminder", "CaptureItem"]

@@ -250,7 +250,7 @@ NEXUS-AI/
 │   ├── create_shortcut.bat          # One-click Desktop shortcut creator (NEXUS AI.lnk)
 │   └── build_exe.bat                # Explicit opt-in PyInstaller wrapper (never auto-run)
 ├── database/nexus.db                # Local SQLite database (created/upgraded additively on backend start)
-└── PHASE*-STEP*-README.md           # Detailed per-step architecture & verification notes
+└── PHASE*-STEP*-README.md           # Per-step architecture & verification notes (incl. PHASE6-STEP1-README.md … PHASE6-STEP4-README.md)
 ```
 
 ---

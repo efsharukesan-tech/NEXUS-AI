@@ -9,6 +9,7 @@ import Observability from "./pages/Observability";
 import Schedules from "./pages/Schedules";
 import Alerts from "./pages/Alerts";
 import Remote from "./pages/Remote";
+import Organizer from "./pages/Organizer";
 import MobileCompanion from "./pages/MobileCompanion";
 import { api } from "./services/api";
 
@@ -57,6 +58,7 @@ export default function App() {
         {page === "schedules" && <Schedules />}
         {page === "alerts" && <Alerts onCountChange={setAlertCount} />}
         {page === "remote" && <Remote />}
+        {page === "organizer" && <Organizer />}
       </main>
     </div>
   );

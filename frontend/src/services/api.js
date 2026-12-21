@@ -180,4 +180,21 @@ export const api = {
     request("/alerts/events/acknowledge-all", { method: "POST" }),
   checkAlertsNow: () =>
     request("/alerts/check-now", { method: "POST" }),
+
+  // ---- Phase 6 Step 4: smart file auto-organizer ----
+  organizerDefaults: () => request("/organizer/defaults"),
+  organizerRules: () => request("/organizer/rules"),
+  createOrganizerRule: (data) =>
+    request("/organizer/rules", { method: "POST", body: JSON.stringify(data) }),
+  updateOrganizerRule: (id, data) =>
+    request(`/organizer/rules/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteOrganizerRule: (id) => request(`/organizer/rules/${id}`, { method: "DELETE" }),
+  organizerPreview: (data) =>
+    request("/organizer/preview", { method: "POST", body: JSON.stringify(data) }),
+  organizerRuns: (limit = 25) => request(`/organizer/runs?limit=${limit}`),
+  organizerRun: (id) => request(`/organizer/runs/${id}`),
+  applyOrganizerRun: (id) =>
+    request(`/organizer/runs/${id}/apply`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
+  undoOrganizerRun: (id) =>
+    request(`/organizer/runs/${id}/undo`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
 };

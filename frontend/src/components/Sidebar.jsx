@@ -8,6 +8,7 @@ const items = [
   { id: "schedules", label: "Schedules" },
   { id: "alerts", label: "Alerts" },
   { id: "remote", label: "Remote" },
+  { id: "organizer", label: "Organizer" },
 ];
 
 export default function Sidebar({ page, setPage, online, alertCount = 0 }) {

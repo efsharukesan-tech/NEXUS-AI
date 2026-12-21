@@ -3,6 +3,7 @@ import Sidebar from "./components/Sidebar";
 import Overview from "./pages/Overview";
 import Chat from "./pages/AIAgentChat";
 import Tasks from "./pages/Tasks";
+import Reminders from "./pages/Reminders";
 import LaptopControl from "./pages/LaptopControl";
 import Knowledge from "./pages/Knowledge";
 import Observability from "./pages/Observability";
@@ -26,6 +27,7 @@ export default function App() {
   const [page, setPage] = useState("overview");
   const [online, setOnline] = useState(false);
   const [alertCount, setAlertCount] = useState(0);
+  const [reminderCount, setReminderCount] = useState(0);
 
   useEffect(() => {
     if (mobile) return undefined;
@@ -34,6 +36,10 @@ export default function App() {
       api
         .alertEvents({ unacknowledgedOnly: true, limit: 1 })
         .then((res) => setAlertCount(res.unacknowledged_count || 0))
+        .catch(() => {});
+      api
+        .reminders({ includeDone: false })
+        .then((res) => setReminderCount(res.due_count || 0))
         .catch(() => {});
     };
     check();
@@ -47,11 +53,18 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
-      <Sidebar page={page} setPage={setPage} online={online} alertCount={alertCount} />
+      <Sidebar
+        page={page}
+        setPage={setPage}
+        online={online}
+        alertCount={alertCount}
+        reminderCount={reminderCount}
+      />
       <main className="flex-1 p-4 md:p-8">
         {page === "overview" && <Overview />}
         {page === "chat" && <Chat />}
         {page === "tasks" && <Tasks />}
+        {page === "reminders" && <Reminders onCountChange={setReminderCount} />}
         {page === "laptop" && <LaptopControl />}
         {page === "knowledge" && <Knowledge />}
         {page === "observability" && <Observability />}

@@ -10,8 +10,9 @@ from app.models.remote import RemotePairingCode, RemoteSession
 from app.models.scheduled_routine import ScheduledRoutine
 from app.models.alert import AlertEvent, AlertRule
 from app.models.organizer import OrganizerMove, OrganizerRule, OrganizerRun
+from app.models.reminder import Reminder
 
 __all__ = ["Task", "ChatMessage", "AgentMessage", "UserMemory", "AutomationLog",
            "AgentWorkflow", "AgentWorkflowStep", "Routine", "KnowledgeDocument", "KnowledgeChunk",
            "RemotePairingCode", "RemoteSession", "ScheduledRoutine", "AlertRule", "AlertEvent",
-           "OrganizerRule", "OrganizerRun", "OrganizerMove"]
+           "OrganizerRule", "OrganizerRun", "OrganizerMove", "Reminder"]

@@ -350,6 +350,20 @@ export default function MobileCompanion() {
           </div>
         )}
 
+        {(statusData?.due_reminders_count > 0 || (statusData?.upcoming_reminders?.length || 0) > 0) && (
+          <div className="rounded-xl border border-accent/30 bg-accent/10 px-3.5 py-2.5 text-xs text-slate-100">
+            <div className="font-semibold text-accent">
+              Today&apos;s Briefing · {statusData.due_reminders_count || 0} due reminder
+              {statusData.due_reminders_count === 1 ? "" : "s"}
+            </div>
+            {statusData.upcoming_reminders?.[0]?.title && (
+              <div className="mt-0.5 text-slate-200">
+                Next: {statusData.upcoming_reminders[0].title}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Live System Status Bar */}
         <section>
           <div className="mb-2 flex items-center justify-between">

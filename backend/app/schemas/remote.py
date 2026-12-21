@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.routes.agent_routes import PendingActionOut, PlanStepOut, ToolRunOut
 from app.schemas.alert import AlertEventOut
+from app.schemas.reminder import ReminderOut
 from app.schemas.routine import RoutineOut
 
 
@@ -75,6 +76,8 @@ class RemoteStatusOut(BaseModel):
     routines: List[RoutineOut] = Field(default_factory=list)
     unacknowledged_alerts_count: int = 0
     active_alerts: List[AlertEventOut] = Field(default_factory=list)
+    due_reminders_count: int = 0
+    upcoming_reminders: List[ReminderOut] = Field(default_factory=list)
 
 
 class RemoteChatIn(BaseModel):

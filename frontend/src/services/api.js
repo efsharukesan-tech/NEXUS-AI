@@ -197,4 +197,27 @@ export const api = {
     request(`/organizer/runs/${id}/apply`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
   undoOrganizerRun: (id) =>
     request(`/organizer/runs/${id}/undo`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
+
+  // ---- Phase 7 Step 1: smart reminders & daily briefing ----
+  reminders: ({ status = "", includeDone = false } = {}) => {
+    const params = new URLSearchParams();
+    if (status) params.set("status", status);
+    if (includeDone) params.set("include_done", "true");
+    const q = params.toString();
+    return request(`/reminders${q ? `?${q}` : ""}`);
+  },
+  createReminder: (data) =>
+    request("/reminders", { method: "POST", body: JSON.stringify(data) }),
+  updateReminder: (id, data) =>
+    request(`/reminders/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  completeReminder: (id) =>
+    request(`/reminders/${id}/complete`, { method: "POST" }),
+  snoozeReminder: (id, minutes = 15) =>
+    request(`/reminders/${id}/snooze`, {
+      method: "POST",
+      body: JSON.stringify({ minutes }),
+    }),
+  deleteReminder: (id) =>
+    request(`/reminders/${id}`, { method: "DELETE" }),
+  briefing: () => request("/briefing"),
 };

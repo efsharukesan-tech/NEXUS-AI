@@ -34,6 +34,7 @@ from app.schemas.remote import (
     RevokeAllOut,
 )
 from app.schemas.routine import RoutineExecutionOut
+from app.services import reminder_service
 from app.services import remote_service as svc
 from app.services import routine_service
 from app.services import watchdog_service
@@ -115,12 +116,15 @@ def remote_status(
     metrics = svc.get_remote_system_status(db)
     routines = routine_service.list_routines(db)
     alerts_info = watchdog_service.unacknowledged_summary(db, limit=5)
+    reminders_info = reminder_service.upcoming_summary(db, limit=5)
     return RemoteStatusOut(
         **metrics,
         device_name=session.device_name,
         routines=routines,
         unacknowledged_alerts_count=alerts_info["unacknowledged_count"],
         active_alerts=alerts_info["events"],
+        due_reminders_count=reminders_info["due_reminders_count"],
+        upcoming_reminders=reminders_info["upcoming_reminders"],
     )
 
 

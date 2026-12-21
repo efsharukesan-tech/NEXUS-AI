@@ -262,6 +262,28 @@ def evaluate_watchdog_rules(
         db.commit()
         for ev in new_events:
             db.refresh(ev)
+        # Emit reactive trigger events safely (no-op when disabled)
+        try:
+            from app.services import trigger_service
+            if trigger_service.is_triggers_enabled():
+                for ev in new_events:
+                    trigger_service.dispatch_trigger_event(
+                        db,
+                        "watchdog.alert_triggered",
+                        {
+                            "alert_event_id": ev.id,
+                            "metric": ev.metric,
+                            "observed_value": ev.observed_value,
+                            "threshold": ev.threshold,
+                            "severity": ev.severity,
+                            "message": ev.message,
+                        },
+                        depth=0,
+                        now=now_utc,
+                        notifier=notifier,
+                    )
+        except Exception:
+            log.warning("Trigger dispatch failed after watchdog alerts", exc_info=True)
 
     return {
         "snapshot": snapshot,

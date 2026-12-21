@@ -242,4 +242,30 @@ export const api = {
   updateCapture: (id, data) =>
     request(`/captures/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteCapture: (id) => request(`/captures/${id}`, { method: "DELETE" }),
+
+  // ---- Phase 7 Step 3: event-driven trigger chains ----
+  triggers: () => request("/triggers"),
+  createTrigger: (data) =>
+    request("/triggers", { method: "POST", body: JSON.stringify(data) }),
+  updateTrigger: (id, data) =>
+    request(`/triggers/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteTrigger: (id) => request(`/triggers/${id}`, { method: "DELETE" }),
+  triggerExecutions: ({ chainId = "", status = "", limit = 50 } = {}) => {
+    const params = new URLSearchParams();
+    if (chainId) params.set("chain_id", String(chainId));
+    if (status) params.set("status", status);
+    if (limit) params.set("limit", String(limit));
+    const q = params.toString();
+    return request(`/triggers/executions${q ? `?${q}` : ""}`);
+  },
+  testFireTrigger: (id, data = { payload: {}, dry_run: true, confirm: false }) =>
+    request(`/triggers/${id}/test-fire`, { method: "POST", body: JSON.stringify(data) }),
+  evaluateTriggerFolders: () =>
+    request("/triggers/evaluate-folders", { method: "POST" }),
+  remoteApplyOrganizerRun: (token, runId) =>
+    request(`/remote/organizer/runs/${runId}/apply`, {
+      method: "POST",
+      headers: bearerHeaders(token),
+      body: JSON.stringify({ confirm: true }),
+    }),
 };

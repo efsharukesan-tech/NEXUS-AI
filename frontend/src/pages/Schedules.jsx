@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../services/api";
 import ErrorBanner from "../components/ErrorBanner";
+import EventTriggers from "../components/EventTriggers";
 
 const STATUS_BADGE = {
   pending: { label: "Pending", cls: "bg-slate-500/20 text-slate-300" },
@@ -42,6 +43,7 @@ const fieldClass =
 export default function Schedules() {
   const [routines, setRoutines] = useState([]);
   const [schedules, setSchedules] = useState([]);
+  const [tab, setTab] = useState("schedules");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -171,18 +173,45 @@ export default function Schedules() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-white">Automated Schedules</h1>
+          <h1 className="text-2xl font-semibold text-white">
+            {tab === "schedules" ? "Automated Schedules" : "Event Triggers"}
+          </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Run Smart Routines automatically on a daily, weekday, or interval cadence. Unattended Level 2 steps always pause for your approval.
+            {tab === "schedules"
+              ? "Run Smart Routines automatically on a daily, weekday, or interval cadence. Unattended Level 2 steps always pause for your approval."
+              : "Connect watchdog alerts, folder thresholds, and reminders to safety-gated actions."}
           </p>
         </div>
-        <div className="flex items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-xs text-slate-300">
-          <span className={`h-2 w-2 rounded-full ${activeCount > 0 ? "bg-emerald-400" : "bg-slate-500"}`} />
-          <span>{activeCount} active schedule{activeCount === 1 ? "" : "s"}</span>
+        <div className="flex items-center gap-1 rounded-lg border border-line bg-panel p-1">
+          <button
+            onClick={() => setTab("schedules")}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+              tab === "schedules" ? "bg-accent/15 text-accent" : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            Time Schedules
+          </button>
+          <button
+            onClick={() => setTab("triggers")}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+              tab === "triggers" ? "bg-accent/15 text-accent" : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            Event Triggers
+          </button>
         </div>
       </div>
 
-      <ErrorBanner message={error} />
+      {tab === "triggers" ? (
+        <EventTriggers />
+      ) : (
+        <>
+          <div className="flex items-center gap-2 text-xs text-slate-300">
+            <span className={`h-2 w-2 rounded-full ${activeCount > 0 ? "bg-emerald-400" : "bg-slate-500"}`} />
+            <span>{activeCount} active schedule{activeCount === 1 ? "" : "s"}</span>
+          </div>
+
+          <ErrorBanner message={error} />
       {notice && (
         <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-300">
           {notice}
@@ -390,6 +419,8 @@ export default function Schedules() {
           </table>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

@@ -18,18 +18,21 @@ from app.ai.conversation_store import ConversationStore
 from app.ai.openai_service import AIServiceError
 from app.database import get_db
 from app.models.agent_workflow import AgentWorkflow
+from app.models.organizer import OrganizerRun
 from app.models.remote import RemoteSession
 from app.routes.agent_routes import get_agent_service
 from app.schemas.remote import (
     PairStartOut,
     PairVerifyIn,
     PairVerifyOut,
+    PendingOrganizerPreviewOut,
     RemoteCaptureIn,
     RemoteChatIn,
     RemoteChatOut,
     RemoteConfirmIn,
     RemoteConfirmOut,
     RemoteInfoOut,
+    RemoteOrganizerApplyIn,
     RemoteSessionOut,
     RemoteStatusOut,
     RevokeAllOut,
@@ -37,6 +40,7 @@ from app.schemas.remote import (
 from app.schemas.capture import CaptureOut
 from app.schemas.routine import RoutineExecutionOut
 from app.services import capture_service
+from app.services import organizer_service
 from app.services import reminder_service
 from app.services import remote_service as svc
 from app.services import routine_service
@@ -121,6 +125,22 @@ def remote_status(
     alerts_info = watchdog_service.unacknowledged_summary(db, limit=5)
     reminders_info = reminder_service.upcoming_summary(db, limit=5)
     captures_info = capture_service.capture_summary(db, limit=5)
+    preview_rows = db.scalars(
+        select(OrganizerRun)
+        .where(OrganizerRun.status == "preview")
+        .where(OrganizerRun.planned_count > 0)
+        .order_by(OrganizerRun.created_at.desc(), OrganizerRun.id.desc())
+        .limit(5)
+    ).all()
+    pending_previews = [
+        PendingOrganizerPreviewOut(
+            id=r.id,
+            source_dir=r.source_dir,
+            planned_count=r.planned_count,
+            created_at=r.created_at,
+        )
+        for r in preview_rows
+    ]
     return RemoteStatusOut(
         **metrics,
         device_name=session.device_name,
@@ -131,7 +151,27 @@ def remote_status(
         upcoming_reminders=reminders_info["upcoming_reminders"],
         captures_count=captures_info["captures_count"],
         recent_captures=captures_info["recent_captures"],
+        pending_organizer_previews=pending_previews,
     )
+
+
+@router.post("/organizer/runs/{run_id}/apply")
+def remote_apply_organizer_run(
+    run_id: int,
+    data: RemoteOrganizerApplyIn,
+    db: Session = Depends(get_db),
+    session: RemoteSession = Depends(svc.require_remote_session),
+):
+    if not data.confirm:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Explicit confirmation (confirm=true) is required to move files.",
+        )
+    try:
+        run = organizer_service.apply_preview_run(db, run_id)
+    except organizer_service.OrganizerError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
+    return organizer_service.run_detail_view(run)
 
 
 @router.post("/capture", response_model=CaptureOut, status_code=status.HTTP_201_CREATED)

@@ -10,7 +10,7 @@ from app import models  # noqa: F401  (registers tables)
 from app.models import automation_log  # noqa: F401  (registers automation_logs table)
 from app.ai.conversation_store import ensure_schema as ensure_agent_schema
 from app.ai.workflow_store import ensure_schema as ensure_workflow_schema
-from app.routes import agent_routes, ai_routes, alerts, automation, captures, chat, health, knowledge, observability, organizer, reminders, remote, routines, schedules, tasks
+from app.routes import agent_routes, ai_routes, alerts, automation, captures, chat, health, knowledge, observability, organizer, reminders, remote, routines, schedules, tasks, triggers
 from app.services.capture_service import ensure_capture_schema
 from app.services.knowledge_service import ensure_schema as ensure_knowledge_schema
 from app.services.organizer_service import ensure_organizer_schema
@@ -18,6 +18,12 @@ from app.services.reminder_service import ensure_reminders_schema, is_reminders_
 from app.services.remote_service import ensure_schema as ensure_remote_schema
 from app.services.routine_service import ensure_schema as ensure_routine_schema, seed_builtins
 from app.services.scheduler_service import ensure_scheduler_schema, is_scheduler_enabled, scheduler_loop
+from app.services.trigger_service import (
+    ensure_triggers_schema,
+    is_triggers_enabled,
+    seed_default_triggers,
+    trigger_loop,
+)
 from app.services.watchdog_service import (
     ensure_watchdog_schema,
     is_watchdog_enabled,
@@ -36,9 +42,11 @@ ensure_watchdog_schema(engine)
 ensure_organizer_schema(engine)
 ensure_reminders_schema(engine)
 ensure_capture_schema(engine)
+ensure_triggers_schema(engine)
 with SessionLocal() as _seed_db:
     seed_builtins(_seed_db)
     seed_default_rules(_seed_db)
+    seed_default_triggers(_seed_db)
 
 
 @asynccontextmanager
@@ -55,6 +63,8 @@ async def lifespan(_app: FastAPI):
         tasks_list.append(asyncio.create_task(watchdog_loop(SessionLocal, stop_event)))
     if is_reminders_enabled():
         tasks_list.append(asyncio.create_task(reminder_loop(SessionLocal, stop_event)))
+    if is_triggers_enabled():
+        tasks_list.append(asyncio.create_task(trigger_loop(SessionLocal, stop_event)))
     try:
         yield
     finally:
@@ -101,3 +111,4 @@ app.include_router(organizer.router)
 app.include_router(reminders.router)
 app.include_router(reminders.briefing_router)
 app.include_router(captures.router)
+app.include_router(triggers.router)

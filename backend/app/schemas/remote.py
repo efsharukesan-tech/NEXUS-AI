@@ -61,6 +61,19 @@ class RevokeAllOut(BaseModel):
     revoked_count: int
 
 
+class PendingOrganizerPreviewOut(BaseModel):
+    id: int
+    source_dir: str
+    planned_count: int
+    created_at: Optional[datetime] = None
+
+
+class RemoteOrganizerApplyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: bool = False
+
+
 class RemoteStatusOut(BaseModel):
     app: str
     version: str
@@ -79,6 +92,7 @@ class RemoteStatusOut(BaseModel):
     active_alerts: List[AlertEventOut] = Field(default_factory=list)
     due_reminders_count: int = 0
     upcoming_reminders: List[ReminderOut] = Field(default_factory=list)
+    pending_organizer_previews: List[PendingOrganizerPreviewOut] = Field(default_factory=list)
     captures_count: int = 0
     recent_captures: List[CaptureOut] = Field(default_factory=list)
 

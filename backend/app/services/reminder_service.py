@@ -227,6 +227,26 @@ def fire_due_reminders(
         db.commit()
         for row in fired_rows:
             db.refresh(row)
+        # Emit reactive trigger events safely (no-op when disabled)
+        try:
+            from app.services import trigger_service
+            if trigger_service.is_triggers_enabled():
+                for row in fired_rows:
+                    trigger_service.dispatch_trigger_event(
+                        db,
+                        "reminder.due",
+                        {
+                            "reminder_id": row.id,
+                            "title": row.title,
+                            "notes": row.notes,
+                            "repeat": row.repeat,
+                        },
+                        depth=0,
+                        now=now_utc,
+                        notifier=notifier,
+                    )
+        except Exception:
+            log.warning("Trigger dispatch failed after reminders fired", exc_info=True)
     return fired_rows
 
 

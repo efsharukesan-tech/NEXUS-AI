@@ -21,6 +21,7 @@ const SOURCE = {
   replay: { label: "Replay", cls: "bg-accent/15 text-accent" },
   remote: { label: "Remote", cls: "bg-purple-500/15 text-purple-300" },
   scheduler: { label: "Scheduler", cls: "bg-amber-500/15 text-amber-300" },
+  trigger: { label: "Trigger", cls: "bg-teal-500/15 text-teal-300" },
 };
 
 const LEVEL = {
@@ -374,6 +375,7 @@ export default function Observability() {
                     <option value="replay">Replay</option>
                     <option value="remote">Remote</option>
                     <option value="scheduler">Scheduler</option>
+                    <option value="trigger">Trigger</option>
                   </select>
                 </label>
                 <label className="block">

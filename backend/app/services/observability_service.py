@@ -19,7 +19,7 @@ from app.ai.workflow_state import permission_number
 from app.models.agent_workflow import AgentWorkflow, AgentWorkflowStep
 
 EXECUTION_STATUSES = ("completed", "failed", "paused_for_approval", "cancelled", "blocked", "running")
-EXECUTION_SOURCES = ("chat", "routine", "replay", "remote", "scheduler")
+EXECUTION_SOURCES = ("chat", "routine", "replay", "remote", "scheduler", "trigger")
 REPLAYABLE_STATUSES = ("completed", "failed", "blocked")
 
 _WORKFLOW_STATUS = {

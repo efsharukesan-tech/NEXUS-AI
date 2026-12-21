@@ -81,6 +81,9 @@ export default function MobileCompanion() {
   const [captureText, setCaptureText] = useState("");
   const [captureBusy, setCaptureBusy] = useState(false);
   const [captureNotice, setCaptureNotice] = useState("");
+  const [confirmPreviewId, setConfirmPreviewId] = useState(null);
+  const [applyingPreviewId, setApplyingPreviewId] = useState(null);
+  const [previewNotice, setPreviewNotice] = useState("");
   const bottomRef = useRef(null);
 
   const disconnect = useCallback((reason = "") => {
@@ -389,6 +392,66 @@ export default function MobileCompanion() {
                 Next: {statusData.upcoming_reminders[0].title}
               </div>
             )}
+          </div>
+        )}
+
+        {previewNotice && (
+          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-200">
+            {previewNotice}
+          </div>
+        )}
+
+        {(statusData?.pending_organizer_previews?.length || 0) > 0 && (
+          <div className="rounded-xl border border-amber-500/40 bg-panel p-3.5 space-y-2.5">
+            <div className="text-xs font-semibold uppercase tracking-wide text-amber-300">
+              Pending Organizer Preview
+            </div>
+            {statusData.pending_organizer_previews.map((p) => (
+              <div key={p.id} className="space-y-2 rounded-lg border border-line bg-ink p-2.5 text-xs">
+                <div className="truncate font-mono text-slate-300">{p.source_dir}</div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-400">{p.planned_count} planned move(s)</span>
+                  {confirmPreviewId === p.id ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        disabled={applyingPreviewId === p.id}
+                        onClick={async () => {
+                          setApplyingPreviewId(p.id);
+                          setError("");
+                          try {
+                            const res = await api.remoteApplyOrganizerRun(token, p.id);
+                            setPreviewNotice(`Moved ${res.moved_count} file(s).`);
+                            setConfirmPreviewId(null);
+                            await loadStatus();
+                          } catch (err) {
+                            if (err.status === 401) disconnect("Session revoked or expired. Please pair again.");
+                            else setError(err.message);
+                          } finally {
+                            setApplyingPreviewId(null);
+                          }
+                        }}
+                        className="rounded-md bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-ink disabled:opacity-50"
+                      >
+                        {applyingPreviewId === p.id ? "Moving..." : `Confirm Move ${p.planned_count}`}
+                      </button>
+                      <button
+                        onClick={() => setConfirmPreviewId(null)}
+                        className="rounded-md border border-line px-2 py-1 text-[11px] text-slate-300"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => setConfirmPreviewId(p.id)}
+                      className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300"
+                    >
+                      Approve &amp; Move {p.planned_count} Files
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
         )}
 

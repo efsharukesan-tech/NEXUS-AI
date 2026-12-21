@@ -151,4 +151,15 @@ export const api = {
       headers: bearerHeaders(token),
       body: JSON.stringify({ confirmation_id: confirmationId, confirmed }),
     }),
+
+  // ---- Phase 6 Step 1: automated background routine scheduler ----
+  schedules: () => request("/schedules"),
+  createSchedule: (data) =>
+    request("/schedules", { method: "POST", body: JSON.stringify(data) }),
+  updateSchedule: (id, data) =>
+    request(`/schedules/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  runScheduleNow: (id) =>
+    request(`/schedules/${id}/run-now`, { method: "POST" }),
+  deleteSchedule: (id) =>
+    request(`/schedules/${id}`, { method: "DELETE" }),
 };

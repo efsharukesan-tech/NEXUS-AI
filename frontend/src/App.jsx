@@ -6,6 +6,7 @@ import Tasks from "./pages/Tasks";
 import LaptopControl from "./pages/LaptopControl";
 import Knowledge from "./pages/Knowledge";
 import Observability from "./pages/Observability";
+import Schedules from "./pages/Schedules";
 import Remote from "./pages/Remote";
 import MobileCompanion from "./pages/MobileCompanion";
 import { api } from "./services/api";
@@ -46,6 +47,7 @@ export default function App() {
         {page === "laptop" && <LaptopControl />}
         {page === "knowledge" && <Knowledge />}
         {page === "observability" && <Observability />}
+        {page === "schedules" && <Schedules />}
         {page === "remote" && <Remote />}
       </main>
     </div>

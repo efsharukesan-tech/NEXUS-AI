@@ -7,7 +7,8 @@ from app.models.agent_workflow import AgentWorkflow, AgentWorkflowStep
 from app.models.routine import Routine
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.models.remote import RemotePairingCode, RemoteSession
+from app.models.scheduled_routine import ScheduledRoutine
 
 __all__ = ["Task", "ChatMessage", "AgentMessage", "UserMemory", "AutomationLog",
            "AgentWorkflow", "AgentWorkflowStep", "Routine", "KnowledgeDocument", "KnowledgeChunk",
-           "RemotePairingCode", "RemoteSession"]
+           "RemotePairingCode", "RemoteSession", "ScheduledRoutine"]

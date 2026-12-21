@@ -1,3 +1,6 @@
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -7,10 +10,11 @@ from app import models  # noqa: F401  (registers tables)
 from app.models import automation_log  # noqa: F401  (registers automation_logs table)
 from app.ai.conversation_store import ensure_schema as ensure_agent_schema
 from app.ai.workflow_store import ensure_schema as ensure_workflow_schema
-from app.routes import agent_routes, ai_routes, automation, chat, health, knowledge, observability, remote, routines, tasks
+from app.routes import agent_routes, ai_routes, automation, chat, health, knowledge, observability, remote, routines, schedules, tasks
 from app.services.knowledge_service import ensure_schema as ensure_knowledge_schema
 from app.services.remote_service import ensure_schema as ensure_remote_schema
 from app.services.routine_service import ensure_schema as ensure_routine_schema, seed_builtins
+from app.services.scheduler_service import ensure_scheduler_schema, is_scheduler_enabled, scheduler_loop
 
 Base.metadata.create_all(bind=engine)
 ensure_agent_schema(engine)
@@ -18,10 +22,31 @@ ensure_routine_schema(engine)
 ensure_workflow_schema(engine)
 ensure_knowledge_schema(engine)
 ensure_remote_schema(engine)
+ensure_scheduler_schema(engine)
 with SessionLocal() as _seed_db:
     seed_builtins(_seed_db)
 
-app = FastAPI(title=settings.app_name, version=settings.version)
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    stop_event = asyncio.Event()
+    task = None
+    if is_scheduler_enabled():
+        task = asyncio.create_task(
+            scheduler_loop(SessionLocal, agent_routes.get_agent_service, stop_event)
+        )
+    try:
+        yield
+    finally:
+        stop_event.set()
+        if task is not None:
+            try:
+                await asyncio.wait_for(task, timeout=5)
+            except asyncio.TimeoutError:
+                task.cancel()
+
+
+app = FastAPI(title=settings.app_name, version=settings.version, lifespan=lifespan)
 
 _LAN_ORIGIN_REGEX = (
     r"^http://("
@@ -50,3 +75,4 @@ app.include_router(routines.router)
 app.include_router(observability.router)
 app.include_router(knowledge.router)
 app.include_router(remote.router)
+app.include_router(schedules.router)

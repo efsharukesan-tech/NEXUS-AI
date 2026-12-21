@@ -19,6 +19,8 @@ const SOURCE = {
   chat: { label: "Chat", cls: "bg-slate-500/20 text-slate-300" },
   routine: { label: "Routine", cls: "bg-emerald-500/15 text-emerald-300" },
   replay: { label: "Replay", cls: "bg-accent/15 text-accent" },
+  remote: { label: "Remote", cls: "bg-purple-500/15 text-purple-300" },
+  scheduler: { label: "Scheduler", cls: "bg-amber-500/15 text-amber-300" },
 };
 
 const LEVEL = {
@@ -353,6 +355,8 @@ export default function Observability() {
                     <option value="chat">Chat</option>
                     <option value="routine">Routine</option>
                     <option value="replay">Replay</option>
+                    <option value="remote">Remote</option>
+                    <option value="scheduler">Scheduler</option>
                   </select>
                 </label>
                 <label className="block">

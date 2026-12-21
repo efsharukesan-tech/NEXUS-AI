@@ -6,10 +6,11 @@ const items = [
   { id: "knowledge", label: "Knowledge" },
   { id: "observability", label: "Observability" },
   { id: "schedules", label: "Schedules" },
+  { id: "alerts", label: "Alerts" },
   { id: "remote", label: "Remote" },
 ];
 
-export default function Sidebar({ page, setPage, online }) {
+export default function Sidebar({ page, setPage, online, alertCount = 0 }) {
   return (
     <aside className="border-b border-line bg-panel md:w-60 md:shrink-0 md:border-b-0 md:border-r">
       <div className="flex items-center justify-between px-4 py-3 md:flex-col md:items-start md:gap-6 md:p-5 md:sticky md:top-0">
@@ -21,11 +22,16 @@ export default function Sidebar({ page, setPage, online }) {
             <button
               key={i.id}
               onClick={() => setPage(i.id)}
-              className={`rounded-md px-3 py-2 text-left text-sm transition-colors ${
+              className={`flex items-center justify-between rounded-md px-3 py-2 text-left text-sm transition-colors ${
                 page === i.id ? "bg-accent/15 text-accent" : "text-slate-400 hover:bg-line"
               }`}
             >
-              {i.label}
+              <span>{i.label}</span>
+              {i.id === "alerts" && alertCount > 0 && (
+                <span className="ml-2 rounded-full bg-red-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-red-300">
+                  {alertCount}
+                </span>
+              )}
             </button>
           ))}
         </nav>

@@ -162,4 +162,22 @@ export const api = {
     request(`/schedules/${id}/run-now`, { method: "POST" }),
   deleteSchedule: (id) =>
     request(`/schedules/${id}`, { method: "DELETE" }),
+
+  // ---- Phase 6 Step 2: proactive system alerts & watchdog ----
+  alertRules: () => request("/alerts/rules"),
+  updateAlertRule: (id, data) =>
+    request(`/alerts/rules/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  alertEvents: ({ unacknowledgedOnly = false, limit = 50 } = {}) => {
+    const params = new URLSearchParams();
+    if (unacknowledgedOnly) params.set("unacknowledged_only", "true");
+    if (limit) params.set("limit", String(limit));
+    const q = params.toString();
+    return request(`/alerts/events${q ? `?${q}` : ""}`);
+  },
+  acknowledgeAlert: (id) =>
+    request(`/alerts/events/${id}/acknowledge`, { method: "POST" }),
+  acknowledgeAllAlerts: () =>
+    request("/alerts/events/acknowledge-all", { method: "POST" }),
+  checkAlertsNow: () =>
+    request("/alerts/check-now", { method: "POST" }),
 };

@@ -206,10 +206,12 @@ export default function Observability() {
   const [replaying, setReplaying] = useState(null);
   const [approving, setApproving] = useState(false);
   const [tick, setTick] = useState(0);
+  const [openAlerts, setOpenAlerts] = useState([]);
+  const [openAlertCount, setOpenAlertCount] = useState(0);
 
   const load = useCallback(async () => {
     try {
-      const [nextSummary, nextRuns] = await Promise.all([
+      const [nextSummary, nextRuns, al] = await Promise.all([
         api.observabilitySummary(),
         api.observabilityExecutions({
           status: statusFilter || undefined,
@@ -217,9 +219,14 @@ export default function Observability() {
           tool_name: toolFilter || undefined,
           limit: 50,
         }),
+        api.alertEvents({ unacknowledgedOnly: true, limit: 3 }).catch(() => null),
       ]);
       setSummary(nextSummary);
       setRuns(nextRuns);
+      if (al) {
+        setOpenAlertCount(al.unacknowledged_count || 0);
+        setOpenAlerts(al.events || []);
+      }
       setError("");
     } catch (e) {
       setError(e.message);
@@ -300,6 +307,16 @@ export default function Observability() {
       </div>
 
       <ErrorBanner message={error} />
+
+      {openAlertCount > 0 && (
+        <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+          <strong className="font-semibold">
+            {openAlertCount} active system alert{openAlertCount === 1 ? "" : "s"}
+          </strong>
+          {openAlerts[0]?.message ? ` — ${openAlerts[0].message}` : ""}
+          <span className="ml-2 text-amber-300/80">(Review in Alerts tab)</span>
+        </div>
+      )}
 
       {loading && !summary && !error ? (
         <p className="text-sm text-slate-400">Loading telemetry…</p>

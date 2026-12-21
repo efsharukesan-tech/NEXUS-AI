@@ -336,6 +336,20 @@ export default function MobileCompanion() {
           </div>
         )}
 
+        {statusData?.unacknowledged_alerts_count > 0 && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+            <div className="font-semibold">
+              {statusData.unacknowledged_alerts_count} Active System Alert
+              {statusData.unacknowledged_alerts_count === 1 ? "" : "s"}
+            </div>
+            {statusData.active_alerts?.[0]?.message && (
+              <div className="mt-0.5 text-amber-100/90">
+                {statusData.active_alerts[0].message}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Live System Status Bar */}
         <section>
           <div className="mb-2 flex items-center justify-between">

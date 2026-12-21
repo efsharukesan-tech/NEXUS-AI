@@ -8,7 +8,8 @@ from app.models.routine import Routine
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.models.remote import RemotePairingCode, RemoteSession
 from app.models.scheduled_routine import ScheduledRoutine
+from app.models.alert import AlertEvent, AlertRule
 
 __all__ = ["Task", "ChatMessage", "AgentMessage", "UserMemory", "AutomationLog",
            "AgentWorkflow", "AgentWorkflowStep", "Routine", "KnowledgeDocument", "KnowledgeChunk",
-           "RemotePairingCode", "RemoteSession", "ScheduledRoutine"]
+           "RemotePairingCode", "RemoteSession", "ScheduledRoutine", "AlertRule", "AlertEvent"]

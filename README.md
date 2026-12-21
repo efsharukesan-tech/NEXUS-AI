@@ -1,7 +1,7 @@
 # NEXUS AI
 
 A local-first, security-hardened personal AI operating assistant for Windows 11 — powered by **LangGraph**, **FastAPI**, **React**, and **Groq** (`openai/gpt-oss-120b`).  
-Automate desktop apps, query personal documents offline, trace and replay every agent execution, and control your laptop safely from your phone over LAN.
+Automate desktop apps, schedule routines in the background, watch system health, organize folders safely with dry-run + undo, query personal documents offline, trace and replay every agent execution, and control your laptop from your phone over LAN — or launch it like a native desktop app with a system tray icon.
 
 [![Python 3.14](https://img.shields.io/badge/Python-3.14-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115.6-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -9,7 +9,7 @@ Automate desktop apps, query personal documents offline, trace and replay every 
 [![React + Vite](https://img.shields.io/badge/React_%2B_Vite-5.4-61DAFB?style=flat-square&logo=react&logoColor=0d1117)](https://vitejs.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3-38BDF8?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![SQLite](https://img.shields.io/badge/SQLite-Local--First-003B57?style=flat-square&logo=sqlite&logoColor=white)](https://www.sqlite.org/)
-[![Offline Tests](https://img.shields.io/badge/Offline_Tests-208%2F208_Passing-2EA44F?style=flat-square)](#run-the-offline-test-suite-208208)
+[![Offline Tests](https://img.shields.io/badge/Offline_Tests-300%2F300_Passing-2EA44F?style=flat-square)](#run-the-offline-test-suite-300300)
 
 ---
 
@@ -17,6 +17,7 @@ Automate desktop apps, query personal documents offline, trace and replay every 
 
 ```mermaid
 flowchart TD
+    Tray["Windows Desktop App Pack (desktop/: WinForms System Tray + --app= Window)"]
     Desktop["Desktop Web UI (React + Vite + Voice STT/TTS)"]
     Mobile["Mobile Companion (/mobile over LAN + Bearer Auth)"]
 
@@ -27,20 +28,35 @@ flowchart TD
         Gate["3-Level Permission & Safety Gate (Fail-Closed)"]
     end
 
+    subgraph Phase6["Phase 6 Automation Services (asyncio in FastAPI lifespan)"]
+        Scheduler["Background Routine Scheduler (/api/schedules: daily, weekdays, interval)"]
+        Watchdog["System Alerts & Watchdog (/api/alerts: CPU, RAM, Disk, Battery)"]
+        Organizer["Smart File Auto-Organizer (/api/organizer: Dry-Run Preview + Undo)"]
+    end
+
     LLM["Groq LLM (openai/gpt-oss-120b)"]
     Tools["20 Windows Automation Tools (App, File, Browser, Desktop)"]
     RAG["Local Knowledge Engine (Pure-Python BM25 + Phrase Boost)"]
-    DB["SQLite Persistence (Workflows, Telemetry, Routines, RAG, Memory, Remote Sessions)"]
+    DB["SQLite Persistence (Workflows, Telemetry, Routines, RAG, Memory, Remote, Schedules, Alerts, Organizer)"]
 
+    Tray --> Desktop
+    Tray --> API
     Desktop --> API
     Mobile --> API
     API --> Graph
+    API --> Scheduler
+    API --> Watchdog
+    API --> Organizer
     Graph --> Gate
     Graph <--> LLM
     Gate --> Tools
     Graph --> RAG
+    Scheduler --> Graph
     Graph <--> DB
     RAG <--> DB
+    Scheduler <--> DB
+    Watchdog <--> DB
+    Organizer <--> DB
     API <--> DB
 ```
 
@@ -63,7 +79,7 @@ Every automation call—whether triggered from chat, voice, Smart Routines, Safe
 - Every step re-validates against the tool catalog and permission gate at runtime; Level 3 tools can never be saved or smuggled into a routine.
 
 ### 3. Agent Observability, Evaluation & Safe Replay
-- Records per-execution and per-step telemetry in SQLite: source (`chat` | `routine` | `replay` | `remote`), latency, normalized status, permission level, approval outcomes, and error details.
+- Records per-execution and per-step telemetry in SQLite: source (`chat` | `routine` | `replay` | `remote` | `scheduler`), latency, normalized status, permission level, approval outcomes, and error details.
 - Dedicated **Observability** dashboard with KPI cards, a **Tool Reliability** breakdown, and multi-filter **Execution Traces** with expandable step timelines.
 - **Safe Replay** re-runs recorded automation steps with zero model calls through the same LangGraph workflow and permission gate—freshly re-checking permissions so stricter policies or Level 3 blocks are always enforced.
 
@@ -82,6 +98,27 @@ Every automation call—whether triggered from chat, voice, Smart Routines, Safe
 - Browser-native **Web Speech API** speech-to-text (STT) and text-to-speech (TTS) via `frontend/src/hooks/useVoice.js`—no external audio API cost.
 - Persistent SQLite **long-term memory** (`user_memories`) managed directly in the UI or via chat tools (`save_memory`, `list_memories`, `delete_memory`), kept separate from clearable chat history.
 
+### 7. Automated Background Routine Scheduler
+- Schedule any Smart Routine on **Daily**, **Weekdays (Mon–Fri)**, or **Every N minutes** cadence via `/api/schedules` and the **Schedules** tab.
+- Pure-Python `asyncio` polling loop inside FastAPI's `lifespan` (`30s` interval, duplicate-run guard, toggle/run-now/delete) — zero extra dependencies.
+- Runs through the same 3-level safety gate: Level 1 completes automatically, Level 2 **pauses as `awaiting_approval`** (never auto-approved in the background), and Level 3 is blocked. Every run is tagged `source="scheduler"` in Observability.
+
+### 8. Proactive System Alerts & Watchdog
+- Built-in threshold rules for **CPU**, **RAM**, **Disk**, and **Battery** (`/api/alerts`, plus a 60-second background watchdog loop) with idempotent default seeding (`CPU ≥ 90%`, `RAM ≥ 90%`, `Disk ≥ 90%`, `Battery ≤ 20%` when discharging).
+- Per-rule **cooldown deduplication** prevents alert spam; optional non-blocking Windows **desktop toast** notifications are controlled by `NEXUS_WATCHDOG_TOAST` (`NEXUS_WATCHDOG_ENABLED` disables the loop entirely).
+- Acknowledge individual or all alerts, with live open-alert **badges/banners** in the sidebar, **Observability**, and the **`/mobile`** companion.
+
+### 9. Windows Desktop App Pack & System Tray
+- Self-contained `desktop/` pack launches NEXUS AI like a native Windows 11 app: zero-dependency WinForms `NotifyIcon` **system tray** plus a chromeless Edge/Chrome **`--app=`** window (attaches to running servers or starts them hidden).
+- Tray menu shows live online/alert status, opens the app, copies the Mobile LAN URL, runs **Check Alerts Now**, restarts servers, and offers an opt-in **Start with Windows** toggle (**default OFF**, Startup folder shortcut only — never edits the registry).
+- `desktop\create_shortcut.bat` creates a Desktop **NEXUS AI** shortcut; `desktop\build_exe.bat` is an explicit opt-in PyInstaller wrapper (never installed or run automatically).
+
+### 10. Smart File Auto-Organizer
+- Safe, local folder cleanup via `/api/organizer` and the **Organizer** tab: auto-classifies top-level files into editable categories (`Images`, `Documents`, `Spreadsheets`, `Presentations`, `Videos`, `Audio`, `Archives`, `Installers`, `Code`, `Others`).
+- **Strictly read-only dry-run preview** first, then explicit confirmation (`{"confirm": true}`) to move — files are only ever **moved**, never deleted or overwritten, with numeric collision suffixes (`name (1).ext`).
+- Hard guards reject drive roots, `C:\Windows`, `Program Files`, the NEXUS-AI repo, `..` traversal, and symlinks/reparse points; subfolders, hidden/system files, and `.crdownload`/`.part`/`.tmp` downloads are skipped.
+- **Reversible Undo** restores moved files in reverse order and refuses to overwrite an occupied original path, recording per-file results (`preview` / `applied` / `reverted` / `partial_error`).
+
 ---
 
 ## Screenshots / Demo
@@ -93,8 +130,8 @@ Every automation call—whether triggered from chat, voice, Smart Routines, Safe
 ![Agent Observability & Safe Replay](docs/screenshots/observability.png)
 ![Local Knowledge Engine (BM25 RAG)](docs/screenshots/knowledge-rag.png)
 ![Desktop Remote Pairing & Mobile Companion](docs/screenshots/mobile-remote.png)
+![Schedules, Alerts & Smart File Organizer](docs/screenshots/phase6-automation.png)
 -->
-
 > *Live screenshots coming soon — place captures in `docs/screenshots/` and uncomment the embeds above.*
 
 ---
@@ -104,6 +141,7 @@ Every automation call—whether triggered from chat, voice, Smart Routines, Safe
 ### 1-Click Windows Launch (After One-Time Setup)
 - Double-click **`start_nexus.bat`** to verify dependencies, launch the FastAPI backend (`0.0.0.0:8000`) and Vite frontend (`0.0.0.0:5173`) in separate titled windows, wait 3 seconds, and open `http://127.0.0.1:5173`.
 - Double-click **`stop_nexus.bat`** to cleanly terminate both servers (ports `8000` and `5173`) and close their terminal windows.
+- **Optional native desktop experience:** run **`desktop\create_shortcut.bat`** once to create a **NEXUS AI** shortcut on your Desktop. Launching it opens a chromeless Edge/Chrome `--app=` window plus a **system tray** icon (attaches to already-running servers or starts them hidden). Start with Windows stays **OFF** unless you enable it from the tray menu.
 
 ### 1. Configure Environment
 ```powershell
@@ -141,12 +179,13 @@ npm run dev
 - Mobile companion (LAN): `http://<LAN_IP>:5173/mobile` (`vite.config.js` is preconfigured with `host: "0.0.0.0", port: 5173`)
 - If your phone cannot reach the laptop over Wi-Fi, allow inbound TCP ports **`5173`** and **`8000`** on the **Private** network profile in Windows Defender Firewall.
 
-### 4. Run the Offline Test Suite (208/208)
-All tests run completely offline using in-memory/temp SQLite databases and mocked LLM HTTP transports (no API key, no internet, no real app launches).
+### 4. Run the Offline Test Suite (300/300)
+All tests run completely offline using in-memory/temp SQLite databases, temp directories, and mocked LLM HTTP transports (no API key, no internet, no real app launches, and no real user folders touched).
 
 ```powershell
-# From the repository root:
-foreach ($n in 2..9) {
+# From the repository root (suppress optional watchdog toast popups during tests):
+$env:NEXUS_WATCHDOG_ENABLED='0'; $env:NEXUS_WATCHDOG_TOAST='0'
+foreach ($n in 2..13) {
   Write-Host "=== check_ai_step$n.py ==="
   .\backend\venv\Scripts\python.exe "backend/tests/check_ai_step$n.py"
 }
@@ -165,7 +204,11 @@ npm --prefix frontend run build
 | `check_ai_step7.py` | Observability telemetry, filters & Safe Replay | 26 |
 | `check_ai_step8.py` | Local Knowledge Engine (BM25 RAG) & PDF/text ingestion | 24 |
 | `check_ai_step9.py` | Mobile Remote pairing, rate limit, hashed tokens & Kill Switch | 25 |
-| **Total** | **All offline test suites passing** | **208** |
+| `check_ai_step10.py` | Background Routine Scheduler: cadence math, duplicate-run guard & safety gate | 24 |
+| `check_ai_step11.py` | System Alerts & Watchdog: threshold rules, cooldown dedup & acks | 19 |
+| `check_ai_step12.py` | Windows Desktop App Pack: tray helpers, LAN URL, lock & shortcut logic | 27 |
+| `check_ai_step13.py` | Smart File Auto-Organizer: dry-run preview, collision-safe apply & undo | 22 |
+| **Total** | **All offline test suites passing** | **300** |
 
 ---
 
@@ -173,29 +216,40 @@ npm --prefix frontend run build
 
 ```text
 NEXUS-AI/
+├── start_nexus.bat / stop_nexus.bat  # Console launchers (start/stop backend 8000 + frontend 5173)
 ├── backend/
 │   ├── app/
-│   │   ├── main.py                  # FastAPI app, startup migrations, CORS & routers
+│   │   ├── main.py                  # FastAPI app, startup migrations/seeds, lifespan loops, CORS & routers
 │   │   ├── config.py                # Pydantic settings & database URL
 │   │   ├── database.py              # SQLAlchemy engine & session dependency
 │   │   ├── ai/                      # Groq client, LangGraph workflow, stores & internal tools
 │   │   ├── automation/              # 20 Windows tools, executor & 3-level permissions.py
-│   │   ├── models/                  # SQLAlchemy models (tasks, chat, workflows, routines, RAG, remote)
-│   │   ├── routes/                  # FastAPI routers (/api/health, /tasks, /ai, /routines, /observability, /knowledge, /remote)
+│   │   ├── models/                  # SQLAlchemy models (tasks, chat, workflows, routines, RAG, remote, schedules, alerts, organizer)
+│   │   ├── routes/                  # FastAPI routers (/api/health, /tasks, /ai, /routines, /observability, /knowledge, /remote, /schedules, /alerts, /organizer)
 │   │   ├── schemas/                 # Pydantic request/response contracts
-│   │   └── services/                # Business logic (system, routines, observability, BM25 RAG, remote auth)
-│   ├── tests/                       # Offline verification suites (check_ai_step1–9.py)
+│   │   └── services/                # Business logic (system, routines, observability, BM25 RAG, remote auth, scheduler, watchdog, organizer)
+│   ├── tests/                       # Offline verification suites (check_ai_step1–13.py; steps 2–13 = 300 checks)
 │   ├── requirements.txt             # Core FastAPI, SQLAlchemy, psutil, python-multipart, pypdf
 │   ├── requirements-phase3.txt      # Phase 3 AI dependencies
 │   └── requirements-phase4.txt      # Pinned langgraph==1.3.3
 ├── frontend/
 │   ├── vite.config.js               # LAN-ready dev server (0.0.0.0:5173)
 │   └── src/
-│       ├── App.jsx                  # Desktop shell + /mobile companion detection
-│       ├── components/              # Sidebar, SmartRoutines, PlanCard, ApprovalCard, StatCard
+│       ├── App.jsx                  # Desktop shell + /mobile companion detection + live alert badge polling
+│       ├── components/              # Sidebar (with alert badge), SmartRoutines, PlanCard, ApprovalCard, StatCard, ErrorBanner
 │       ├── hooks/useVoice.js        # Web Speech API STT/TTS hook
-│       ├── pages/                   # Overview, AIAgentChat, Tasks, LaptopControl, Knowledge, Observability, Remote, MobileCompanion
+│       ├── pages/                   # Overview, Chat/AIAgentChat, Tasks, LaptopControl, Knowledge, Observability, Schedules, Alerts, Organizer, Remote, MobileCompanion
 │       └── services/api.js          # Centralized API client (dynamic LAN base URL + Bearer auth)
+├── desktop/                         # Phase 6 Step 3: Windows desktop app pack (self-contained, zero new deps)
+│   ├── nexus_tray.ps1               # Zero-dependency WinForms NotifyIcon system tray controller
+│   ├── nexus_ai.ico                 # Multi-size dark-mode app icon (16–256 px)
+│   ├── generate_icon.py             # Local icon generator (Pillow, only when regenerating the icon)
+│   ├── tray_helpers.py              # Stdlib helpers + JSON CLI (probes, LAN URL, lock, browser, Startup shortcut, process lifecycle)
+│   ├── launch_nexus_app.vbs         # Silent launcher (no lingering terminal windows)
+│   ├── launch_nexus_app.bat         # Convenience wrapper for the silent launcher
+│   ├── create_shortcut.bat          # One-click Desktop shortcut creator (NEXUS AI.lnk)
+│   └── build_exe.bat                # Explicit opt-in PyInstaller wrapper (never auto-run)
+├── database/nexus.db                # Local SQLite database (created/upgraded additively on backend start)
 └── PHASE*-STEP*-README.md           # Detailed per-step architecture & verification notes
 ```
 
@@ -209,6 +263,7 @@ NEXUS-AI/
 | **Phase 3** | Groq/OpenAI tool-calling agent, confirmation tokens, conversation store & long-term memory | [Step 1](PHASE3-STEP1-README.md) · [Step 2](PHASE3-STEP2-README.md) · [Step 3](PHASE3-STEP3-README.md) · [Step 4](PHASE3-STEP4-README.md) |
 | **Phase 4** | Voice control, durable LangGraph pause/auto-resume & Smart Routines | [Step 1](PHASE4-STEP1-README.md) · [Step 2](PHASE4-STEP2-README.md) · [Step 3](PHASE4-STEP3-README.md) |
 | **Phase 5** | Agent Observability & Safe Replay, Local Knowledge Engine (RAG) & Secure Mobile Remote Control | [Step 1](PHASE5-STEP1-README.md) · [Step 2](PHASE5-STEP2-README.md) · [Step 3](PHASE5-STEP3-README.md) |
+| **Phase 6** | Automated Background Routine Scheduler, Proactive System Alerts & Watchdog, Windows Desktop App Pack (System Tray + standalone app window) & Smart File Auto-Organizer (dry-run preview + undo) | [Step 1](PHASE6-STEP1-README.md) · [Step 2](PHASE6-STEP2-README.md) · [Step 3](PHASE6-STEP3-README.md) · [Step 4](PHASE6-STEP4-README.md) |
 
 ---
 
@@ -217,4 +272,7 @@ NEXUS-AI/
 - **Backend:** Python 3.14, FastAPI, LangGraph (`1.3.3`), SQLAlchemy, SQLite, Pydantic v2, `psutil`, `pypdf`
 - **AI Provider:** Groq API (`openai/gpt-oss-120b` OpenAI-compatible `base_url`)
 - **Frontend:** React, Vite, Tailwind CSS, Web Speech API
-- **Security:** SHA-256 hashed pairing PINs & Bearer tokens, `secrets` CSPRNG, `hmac.compare_digest`, per-IP sliding-window rate limiting, fail-closed 3-level permissions, local-host management guards, non-wildcard private-LAN CORS
+- **Desktop Pack:** PowerShell WinForms `NotifyIcon` system tray + Edge/Chrome `--app=` window (zero extra dependencies; opt-in PyInstaller script)
+- **Background Services:** Pure-Python `asyncio` loops in FastAPI `lifespan` for the routine scheduler (`NEXUS_SCHEDULER_ENABLED`), system watchdog (`NEXUS_WATCHDOG_ENABLED`, `NEXUS_WATCHDOG_TOAST`), and alert evaluation with cooldown dedup
+- **File Organizer:** Read-only dry-run preview, explicit confirmation, collision-safe `os.rename` moves, protected-path/traversal/symlink guards, and reverse-order reversible undo
+- **Security:** SHA-256 hashed pairing PINs & Bearer tokens, `secrets` CSPRNG, `hmac.compare_digest`, per-IP sliding-window rate limiting, fail-closed 3-level permissions, local-host management guards, non-wildcard private-LAN CORS, protected-path validation for organizer operations

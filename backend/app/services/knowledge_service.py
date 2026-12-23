@@ -34,7 +34,7 @@ MAX_TEXT_CHARS = 500_000
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024
 MAX_QUERY_CHARS = 500
 DEFAULT_TOP_K = 4
-MAX_TOP_K = 10
+MAX_TOP_K = 15
 
 ALLOWED_EXTENSIONS = ("txt", "md", "py", "json", "csv", "pdf")
 

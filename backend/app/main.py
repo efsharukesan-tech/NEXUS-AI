@@ -10,8 +10,15 @@ from app import models  # noqa: F401  (registers tables)
 from app.models import automation_log  # noqa: F401  (registers automation_logs table)
 from app.ai.conversation_store import ensure_schema as ensure_agent_schema
 from app.ai.workflow_store import ensure_schema as ensure_workflow_schema
-from app.routes import agent_routes, ai_routes, alerts, automation, captures, chat, health, knowledge, observability, organizer, reminders, remote, routines, schedules, tasks, triggers
+from app.mcp.server import create_mcp_http_app, is_mcp_http_enabled
+from app.routes import agent_routes, ai_routes, alerts, automation, captures, chat, clipboard, evals, health, knowledge, mcp as mcp_routes, observability, organizer, reminders, remote, routines, schedules, tasks, triggers
 from app.services.capture_service import ensure_capture_schema
+from app.services.clipboard_service import (
+    clipboard_loop,
+    ensure_clipboard_schema,
+    is_clipboard_watch_enabled,
+)
+from app.services.eval_service import ensure_eval_schema
 from app.services.knowledge_service import ensure_schema as ensure_knowledge_schema
 from app.services.organizer_service import ensure_organizer_schema
 from app.services.reminder_service import ensure_reminders_schema, is_reminders_enabled, reminder_loop
@@ -43,10 +50,16 @@ ensure_organizer_schema(engine)
 ensure_reminders_schema(engine)
 ensure_capture_schema(engine)
 ensure_triggers_schema(engine)
+ensure_eval_schema(engine)
+ensure_clipboard_schema(engine)
 with SessionLocal() as _seed_db:
     seed_builtins(_seed_db)
     seed_default_rules(_seed_db)
     seed_default_triggers(_seed_db)
+
+
+# Optional MCP Streamable HTTP transport: default OFF, only built when explicitly enabled.
+_mcp_http_app = create_mcp_http_app() if is_mcp_http_enabled() else None
 
 
 @asynccontextmanager
@@ -65,8 +78,15 @@ async def lifespan(_app: FastAPI):
         tasks_list.append(asyncio.create_task(reminder_loop(SessionLocal, stop_event)))
     if is_triggers_enabled():
         tasks_list.append(asyncio.create_task(trigger_loop(SessionLocal, stop_event)))
+    if is_clipboard_watch_enabled():
+        tasks_list.append(asyncio.create_task(clipboard_loop(SessionLocal, stop_event)))
     try:
-        yield
+        if _mcp_http_app is not None:
+            # Mounted Starlette apps do not run their own lifespan automatically.
+            async with _mcp_http_app.router.lifespan_context(_mcp_http_app):
+                yield
+        else:
+            yield
     finally:
         stop_event.set()
         for task in tasks_list:
@@ -112,3 +132,11 @@ app.include_router(reminders.router)
 app.include_router(reminders.briefing_router)
 app.include_router(captures.router)
 app.include_router(triggers.router)
+app.include_router(mcp_routes.router)
+app.include_router(evals.router)
+app.include_router(clipboard.router)
+
+if _mcp_http_app is not None:
+    # Mounted last at the root so its internal `/mcp` route is served exactly at
+    # `/mcp`; all FastAPI API routes above remain matched first.
+    app.mount("/", _mcp_http_app, name="mcp-http")

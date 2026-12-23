@@ -13,9 +13,12 @@ from app.models.organizer import OrganizerMove, OrganizerRule, OrganizerRun
 from app.models.reminder import Reminder
 from app.models.capture import CaptureItem
 from app.models.trigger import TriggerChain, TriggerExecution
+from app.models.eval import EvalCaseResult, EvalRun
+from app.models.clipboard import ClipboardEvent, ClipboardSetting
 
 __all__ = ["Task", "ChatMessage", "AgentMessage", "UserMemory", "AutomationLog",
            "AgentWorkflow", "AgentWorkflowStep", "Routine", "KnowledgeDocument", "KnowledgeChunk",
            "RemotePairingCode", "RemoteSession", "ScheduledRoutine", "AlertRule", "AlertEvent",
            "OrganizerRule", "OrganizerRun", "OrganizerMove", "Reminder", "CaptureItem",
-           "TriggerChain", "TriggerExecution"]
+           "TriggerChain", "TriggerExecution", "EvalRun", "EvalCaseResult",
+           "ClipboardSetting", "ClipboardEvent"]

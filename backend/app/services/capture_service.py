@@ -27,7 +27,7 @@ from app.models.capture import CaptureItem
 from app.services import knowledge_service
 
 KINDS = ("note", "link", "snippet", "idea")
-SOURCES = ("desktop", "mobile")
+SOURCES = ("desktop", "mobile", "mcp")
 
 MAX_CONTENT_CHARS = 20_000
 MAX_TITLE_CHARS = 200

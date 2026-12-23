@@ -5,7 +5,7 @@ from typing import Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 CaptureKind = Literal["note", "link", "snippet", "idea"]
-CaptureSource = Literal["desktop", "mobile"]
+CaptureSource = Literal["desktop", "mobile", "mcp"]
 
 
 class CaptureCreate(BaseModel):

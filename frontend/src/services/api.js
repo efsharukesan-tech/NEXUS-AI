@@ -268,4 +268,50 @@ export const api = {
       headers: bearerHeaders(token),
       body: JSON.stringify({ confirm: true }),
     }),
+
+  // ---- Phase 7 Step 5: agent failure-attribution & regression eval harness ----
+  evalCases: ({ category = "", tag = "" } = {}) => {
+    const params = new URLSearchParams();
+    if (category) params.set("category", category);
+    if (tag) params.set("tag", tag);
+    const q = params.toString();
+    return request(`/evals/cases${q ? `?${q}` : ""}`);
+  },
+  evalRuns: (limit = 25) => request(`/evals/runs?limit=${limit}`),
+  evalRun: (id) => request(`/evals/runs/${id}`),
+  runEval: (data = {}) =>
+    request("/evals/run", { method: "POST", body: JSON.stringify(data) }),
+  compareEvals: (baselineId, candidateId) =>
+    request(
+      `/evals/compare?baseline_id=${encodeURIComponent(baselineId)}&candidate_id=${encodeURIComponent(candidateId)}`
+    ),
+  attributeTrace: (traceId) =>
+    request(`/evals/traces/${encodeURIComponent(traceId)}/attribute`, { method: "POST" }),
+
+  // ---- Phase 7 Step 6: opt-in smart clipboard & error watchman ----
+  clipboardSettings: () => request("/clipboard/settings"),
+  updateClipboardSettings: (data) =>
+    request("/clipboard/settings", { method: "PATCH", body: JSON.stringify(data) }),
+  analyzeClipboard: (data) =>
+    request("/clipboard/analyze", { method: "POST", body: JSON.stringify(data) }),
+  clipboardEvents: ({ kind = "", status = "", includeDismissed = false, limit = 50 } = {}) => {
+    const params = new URLSearchParams();
+    if (kind) params.set("kind", kind);
+    if (status) params.set("status", status);
+    if (includeDismissed) params.set("include_dismissed", "true");
+    if (limit) params.set("limit", String(limit));
+    const q = params.toString();
+    return request(`/clipboard/events${q ? `?${q}` : ""}`);
+  },
+  formatClipboardEventJson: (id) =>
+    request(`/clipboard/events/${id}/format-json`, { method: "POST" }),
+  saveClipboardEventInbox: (id) =>
+    request(`/clipboard/events/${id}/save-inbox`, { method: "POST" }),
+  diagnoseClipboardEvent: (id) =>
+    request(`/clipboard/events/${id}/diagnose`, { method: "POST" }),
+  dismissClipboardEvent: (id) =>
+    request(`/clipboard/events/${id}/dismiss`, { method: "POST" }),
+  deleteClipboardEvent: (id) =>
+    request(`/clipboard/events/${id}`, { method: "DELETE" }),
+  purgeClipboardEvents: () => request("/clipboard/purge", { method: "POST" }),
 };

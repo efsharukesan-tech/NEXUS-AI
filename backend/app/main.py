@@ -11,7 +11,7 @@ from app.models import automation_log  # noqa: F401  (registers automation_logs 
 from app.ai.conversation_store import ensure_schema as ensure_agent_schema
 from app.ai.workflow_store import ensure_schema as ensure_workflow_schema
 from app.mcp.server import create_mcp_http_app, is_mcp_http_enabled
-from app.routes import agent_routes, ai_routes, alerts, automation, captures, chat, clipboard, evals, health, knowledge, mcp as mcp_routes, observability, organizer, reminders, remote, routines, schedules, tasks, triggers
+from app.routes import agent_routes, ai_routes, alerts, automation, captures, chat, clipboard, evals, health, knowledge, mcp as mcp_routes, memory, observability, organizer, reminders, remote, routines, schedules, tasks, triggers
 from app.services.capture_service import ensure_capture_schema
 from app.services.clipboard_service import (
     clipboard_loop,
@@ -20,6 +20,7 @@ from app.services.clipboard_service import (
 )
 from app.services.eval_service import ensure_eval_schema
 from app.services.knowledge_service import ensure_schema as ensure_knowledge_schema
+from app.services.memory_graph_service import ensure_memory_graph_schema
 from app.services.organizer_service import ensure_organizer_schema
 from app.services.reminder_service import ensure_reminders_schema, is_reminders_enabled, reminder_loop
 from app.services.remote_service import ensure_schema as ensure_remote_schema
@@ -52,6 +53,7 @@ ensure_capture_schema(engine)
 ensure_triggers_schema(engine)
 ensure_eval_schema(engine)
 ensure_clipboard_schema(engine)
+ensure_memory_graph_schema(engine)
 with SessionLocal() as _seed_db:
     seed_builtins(_seed_db)
     seed_default_rules(_seed_db)
@@ -135,6 +137,7 @@ app.include_router(triggers.router)
 app.include_router(mcp_routes.router)
 app.include_router(evals.router)
 app.include_router(clipboard.router)
+app.include_router(memory.router)
 
 if _mcp_http_app is not None:
     # Mounted last at the root so its internal `/mcp` route is served exactly at

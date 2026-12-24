@@ -39,10 +39,15 @@ from app.mcp.client_configs import (
     MCP_RESOURCES,
     MCP_SERVER_NAME,
     is_mcp_http_enabled,
+    is_memory_mcp_enabled,
 )
 from app.services import organizer_service, remote_service
 from app.services.capture_service import CaptureError, ensure_capture_schema
 from app.services.knowledge_service import KnowledgeError, ensure_schema as ensure_knowledge_schema
+from app.services.memory_graph_service import (
+    MemoryGraphError,
+    ensure_memory_graph_schema,
+)
 from app.services.organizer_service import OrganizerError, ensure_organizer_schema
 from app.services.reminder_service import (
     ReminderError,
@@ -121,6 +126,7 @@ def ensure_mcp_schema(bind=None) -> None:
     ensure_reminders_schema(target)
     ensure_capture_schema(target)
     ensure_triggers_schema(target)
+    ensure_memory_graph_schema(target)
 
 
 def _ensure_schema_once(db: Any) -> None:
@@ -154,6 +160,7 @@ _EXPECTED_TOOL_ERRORS = (
     ReminderError,
     OrganizerError,
     KnowledgeError,
+    MemoryGraphError,
     ValidationError,
     ValueError,
 )
@@ -278,6 +285,52 @@ def create_mcp_server() -> MCPServer:
     )
     def run_safe_tool(tool_name: str, args: Optional[Dict[str, Any]] = None) -> dict:
         return _run_adapter(adapter.run_safe_tool, tool_name, args if args is not None else {})
+
+    # ----- temporal personal memory tools (opt-in: NEXUS_MEMORY_MCP_ENABLED=1) -----
+    if is_memory_mcp_enabled():
+        @server.tool(
+            description="Read-only: query currently active personal memory facts with optional keyword/subject filters.",
+            structured_output=False,
+        )
+        def query_memory_current(q: str = "", subject: str = "", limit: int = 20) -> dict:
+            return _run_adapter(adapter.query_memory_current, q, subject, limit)
+
+        @server.tool(
+            description="Read-only: time-travel query returning memory facts valid at an ISO-8601 instant.",
+            structured_output=False,
+        )
+        def query_memory_as_of(at_iso: str, q: str = "", subject: str = "", limit: int = 20) -> dict:
+            return _run_adapter(adapter.query_memory_as_of, at_iso, q, subject, limit)
+
+        @server.tool(
+            description="Read-only: ordered v1..vN memory fact evolution chain for a subject/predicate.",
+            structured_output=False,
+        )
+        def get_memory_timeline(subject: str = "", predicate: str = "") -> dict:
+            return _run_adapter(adapter.get_memory_timeline, subject, predicate)
+
+        @server.tool(
+            description=(
+                "Store a personal memory fact (source='mcp'). Secret-guarded and duplicate-safe; "
+                "conflicting facts are never silently overwritten unless supersede_existing=True."
+            ),
+            structured_output=False,
+        )
+        def remember_fact(
+            subject: str,
+            predicate: str,
+            object_value: str,
+            entity_type: str = "decision",
+            supersede_existing: bool = False,
+        ) -> dict:
+            return _run_adapter(
+                adapter.remember_fact,
+                subject,
+                predicate,
+                object_value,
+                entity_type,
+                supersede_existing,
+            )
 
     # ----- read-only resources (same safe summaries, no raw filesystem/env access) -----
     @server.resource(

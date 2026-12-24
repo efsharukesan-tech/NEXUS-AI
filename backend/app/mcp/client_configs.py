@@ -17,6 +17,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 MCP_SERVER_NAME = "nexus-ai"
 MCP_HTTP_ENV_FLAG = "NEXUS_MCP_HTTP_ENABLED"
 MCP_HTTP_ENDPOINT = "/mcp"
+MEMORY_MCP_ENV_FLAG = "NEXUS_MEMORY_MCP_ENABLED"
 
 MCP_PERMISSION_TIERS: List[Dict[str, Any]] = [
     {
@@ -97,6 +98,32 @@ MCP_TOOLS: List[Dict[str, Any]] = [
     },
 ]
 
+# Phase 8 Step 2 temporal memory tools. Exposed only when
+# NEXUS_MEMORY_MCP_ENABLED=1 so the default MCP tool surface stays backward
+# compatible with existing clients/tests.
+MCP_MEMORY_TOOLS: List[Dict[str, Any]] = [
+    {
+        "name": "query_memory_current",
+        "tier": "read_only",
+        "description": "Query currently active personal memory facts with optional keyword/subject filters and a limit.",
+    },
+    {
+        "name": "query_memory_as_of",
+        "tier": "read_only",
+        "description": "Time-travel query: return memory facts that were valid at an ISO-8601 instant.",
+    },
+    {
+        "name": "get_memory_timeline",
+        "tier": "read_only",
+        "description": "Return the ordered v1..vN evolution chain of memory facts for a subject/predicate.",
+    },
+    {
+        "name": "remember_fact",
+        "tier": "safe_write",
+        "description": "Store a personal memory fact (source='mcp'). Secret-guarded, duplicate-safe, and never silently overwrites a conflicting single-cardinality fact.",
+    },
+]
+
 MCP_RESOURCES: List[Dict[str, str]] = [
     {"uri": "nexus://briefing/today", "name": "daily_briefing", "description": "Today's offline briefing summary."},
     {"uri": "nexus://captures/recent", "name": "recent_captures", "description": "Recent active captures."},
@@ -110,6 +137,11 @@ MCP_RESOURCES: List[Dict[str, str]] = [
 def is_mcp_http_enabled() -> bool:
     """HTTP transport is opt-in and strictly OFF unless the env flag is exactly '1'."""
     return os.getenv(MCP_HTTP_ENV_FLAG, "0").strip() == "1"
+
+
+def is_memory_mcp_enabled() -> bool:
+    """Temporal memory MCP tools are opt-in: strictly OFF unless flag is exactly '1'."""
+    return os.getenv(MEMORY_MCP_ENV_FLAG, "0").strip() == "1"
 
 
 def resolve_python_executable() -> str:
@@ -168,7 +200,9 @@ def build_mcp_info() -> Dict[str, Any]:
 
     python_executable = resolve_python_executable()
     http_enabled = is_mcp_http_enabled()
+    memory_enabled = is_memory_mcp_enabled()
     clients = build_client_configs()
+    tools = list(MCP_TOOLS) + (list(MCP_MEMORY_TOOLS) if memory_enabled else [])
     return {
         "server": {
             "name": MCP_SERVER_NAME,
@@ -197,8 +231,15 @@ def build_mcp_info() -> Dict[str, Any]:
             },
         },
         "permission_tiers": MCP_PERMISSION_TIERS,
-        "tools": MCP_TOOLS,
-        "tool_count": len(MCP_TOOLS),
+        "tools": tools,
+        "tool_count": len(tools),
+        "memory": {
+            "enabled": memory_enabled,
+            "env_flag": MEMORY_MCP_ENV_FLAG,
+            "default_enabled": False,
+            "tools": [item["name"] for item in MCP_MEMORY_TOOLS],
+            "note": "Temporal memory MCP tools are exposed only when NEXUS_MEMORY_MCP_ENABLED=1.",
+        },
         "resources": MCP_RESOURCES,
         "resource_count": len(MCP_RESOURCES),
         "clients": clients,

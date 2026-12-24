@@ -37,6 +37,7 @@ from app.schemas.reminder import ReminderCreate
 from app.services import (
     capture_service,
     knowledge_service,
+    memory_graph_service,
     organizer_service,
     reminder_service,
     routine_service,
@@ -314,6 +315,116 @@ def create_organizer_preview(db: Session, source_dir: str) -> Dict[str, Any]:
     """Run a read-only organizer preview; never applies, moves or deletes files."""
     row = organizer_service.create_preview_run(db, source_dir=source_dir)
     return _json_safe(organizer_service.run_detail_view(row))
+
+
+# ---------------------------------------------------------------------------
+# Temporal Personal Memory Graph tools (Phase 8 Step 2)
+# ---------------------------------------------------------------------------
+def query_memory_current(db: Session, q: str = "", subject: str = "", limit: int = 20) -> Dict[str, Any]:
+    """Read-only: active memory facts with optional keyword/subject filters."""
+    safe_limit = _clamp_int(limit, 20, 1, 100)
+    result = memory_graph_service.query_current_facts(
+        db,
+        q=str(q or ""),
+        subject=str(subject or ""),
+        limit=safe_limit,
+    )
+    return _json_safe(result)
+
+
+def query_memory_as_of(
+    db: Session,
+    at_iso: str,
+    q: str = "",
+    subject: str = "",
+    limit: int = 20,
+) -> Dict[str, Any]:
+    """Read-only: facts valid at an ISO-8601 instant."""
+    safe_limit = _clamp_int(limit, 20, 1, 100)
+    result = memory_graph_service.query_facts_as_of(
+        db,
+        at_iso,
+        q=str(q or ""),
+        subject=str(subject or ""),
+        limit=safe_limit,
+    )
+    return _json_safe(result)
+
+
+def get_memory_timeline(db: Session, subject: str = "", predicate: str = "") -> Dict[str, Any]:
+    """Read-only: ordered v1..vN evolution chain for a subject/predicate."""
+    result = memory_graph_service.get_fact_timeline(
+        db,
+        subject=str(subject or ""),
+        predicate=str(predicate or ""),
+    )
+    return _json_safe(result)
+
+
+def remember_fact(
+    db: Session,
+    subject: str,
+    predicate: str,
+    object_value: str,
+    entity_type: str = "decision",
+    supersede_existing: bool = False,
+) -> Dict[str, Any]:
+    """Secret-guarded, conflict-safe MCP write with source='mcp' observability."""
+    started = time.perf_counter()
+    try:
+        result = memory_graph_service.add_memory_fact(
+            db,
+            subject,
+            predicate,
+            object_value,
+            entity_type=entity_type,
+            cardinality="single",
+            source_type=MCP_SOURCE,
+            supersede_existing=bool(supersede_existing),
+        )
+    except memory_graph_service.MemoryGraphError as exc:
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        # Never pass raw arguments on failure: a rejected write may contain a secret.
+        safe_arguments = {"blocked": True}
+        _record_mcp_trace(
+            db,
+            action="remember_fact",
+            arguments=safe_arguments,
+            workflow_status="failed",
+            run_status="blocked_secret" if isinstance(exc, memory_graph_service.MemorySecretError) else "invalid",
+            permission_level="LEVEL_1_SAFE",
+            message=str(exc),
+            duration_ms=duration_ms,
+            executed=False,
+        )
+        raise
+
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    status_value = str(result.get("status") or "created")
+    is_conflict = status_value == "conflict"
+    message = str(result.get("message") or "")
+    execution_id = _record_mcp_trace(
+        db,
+        action="remember_fact",
+        arguments={
+            "subject": subject,
+            "predicate": predicate,
+            "object_value": object_value,
+            "entity_type": entity_type,
+            "supersede_existing": bool(supersede_existing),
+        },
+        workflow_status="failed" if is_conflict else "completed",
+        run_status="conflict" if is_conflict else "success",
+        permission_level="LEVEL_1_SAFE",
+        message=message,
+        duration_ms=duration_ms,
+        executed=not is_conflict,
+    )
+    output = dict(result)
+    output["source"] = MCP_SOURCE
+    if execution_id:
+        output["execution_id"] = execution_id
+    return _json_safe(output)
 
 
 # ---------------------------------------------------------------------------

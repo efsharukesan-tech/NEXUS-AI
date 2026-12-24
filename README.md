@@ -9,14 +9,14 @@ Built as an **agent orchestrating Groq + LangGraph**, not a custom-trained model
 [![React + Vite](https://img.shields.io/badge/React_%2B_Vite-5.4-61DAFB?style=flat-square&logo=react&logoColor=0d1117)](https://vitejs.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3-38BDF8?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![SQLite](https://img.shields.io/badge/SQLite-Local--First-003B57?style=flat-square&logo=sqlite&logoColor=white)](https://www.sqlite.org/)
-[![Offline Tests](https://img.shields.io/badge/Offline_Tests-520%2F521_Passing-D29922?style=flat-square)](#4-run-the-offline-test-suite-520521)
+[![Offline Tests](https://img.shields.io/badge/Offline_Tests-521%2F521_Passing-2EA44F?style=flat-square)](#4-run-the-offline-test-suite-521521)
 
 ---
 
 ## Security & Verification Highlights
 
 - **3-tier fail-closed permission gate:** every automation action — chat, voice, routines, replay, scheduler, triggers, MCP and mobile — passes through one backend gate (`backend/app/automation/permissions.py`); unknown actions default to Level 3 (blocked).
-- **Offline mocked verification:** **510/510** maintained offline checks pass across 18 suites (`check_ai_step2.py`–`check_ai_step19.py`), and **520/521** across all 19 scripts including the legacy `check_ai_step1.py` smoke test (one pre-existing mismatch documented below), using in-memory/temp SQLite, temp dirs and mocked HTTP transports — zero API keys, zero internet, zero real app launches, zero real clipboard reads and zero real `database/nexus.db` writes.
+- **Offline mocked verification:** **510/510** maintained offline checks pass across 18 suites (`check_ai_step2.py`–`check_ai_step19.py`), and **521/521** across all 19 scripts including the legacy `check_ai_step1.py` smoke test, using in-memory/temp SQLite, temp dirs and mocked HTTP transports — zero API keys, zero internet, zero real app launches, zero real clipboard reads and zero real `database/nexus.db` writes.
 - **Default-OFF safety gates:** MCP Streamable HTTP is off unless `NEXUS_MCP_HTTP_ENABLED=1` (then localhost-only + Bearer-protected); the Organizer requires a read-only dry-run preview plus explicit `{"confirm": true}`; Clipboard Watchman is double-gated (`NEXUS_CLIPBOARD_WATCH_ENABLED=1` **and** DB `enabled`, plus `NEXUS_CLIPBOARD_TOAST=1` **and** DB `toast_enabled`, all default OFF); event-trigger starter templates seed disabled; trigger real execution needs both `dry_run=false` and `confirm=true`.
 - **Secret-safe by design:** credentials (API keys, tokens, JWTs, PEM keys, DB URLs with passwords, `.env` assignments) are blocked before storage; blocked clipboard events keep only rule labels and a generic summary — never raw content, previews, toasts, RAG documents or LLM calls.
 
@@ -252,8 +252,8 @@ npm run dev
 - Mobile companion (LAN): `http://<LAN_IP>:5173/mobile` (`vite.config.js` is preconfigured with `host: "0.0.0.0", port: 5173`)
 - If your phone cannot reach the laptop over Wi-Fi, allow inbound TCP ports **`5173`** and **`8000`** on the **Private** network profile in Windows Defender Firewall.
 
-### 4. Run the Offline Test Suite (520/521)
-All **510/510** maintained offline checks (`check_ai_step2.py`–`check_ai_step19.py`) pass; including the legacy `check_ai_step1.py` smoke test the verified total is **520/521** (see the note below). They run with no API key, no internet, no real app launches, no clipboard reads, no popups and no real user folders or real `database/nexus.db` writes. Every background loop, toast, clipboard watcher and MCP HTTP mount is forced off:
+### 4. Run the Offline Test Suite (521/521)
+All **510/510** maintained offline checks (`check_ai_step2.py`–`check_ai_step19.py`) and all **11/11** legacy checks (`check_ai_step1.py`) pass — **521/521** verified checks across all 19 scripts. They run with no API key, no internet, no real app launches, no clipboard reads, no popups and no real user folders or real `database/nexus.db` writes. Every background loop, toast, clipboard watcher and MCP HTTP mount is forced off:
 
 ```powershell
 # From the repository root — zero popups, zero clipboard reads, zero HTTP mounts:
@@ -274,7 +274,7 @@ npm --prefix frontend run build
 
 | Test Script | Scope | Verified Checks |
 | :--- | :--- | ---: |
-| `check_ai_step1.py` | Legacy Phase 3 AI-client smoke test (not part of the maintained offline suite — see note below) | 10/11 ⚠️ |
+| `check_ai_step1.py` | Legacy Phase 3 AI-client smoke test | 11/11 |
 | `check_ai_step2.py` | AI tool catalog, schema validation & permission gate | 27 |
 | `check_ai_step3.py` | Agent chat loop, memory & error handling | 19 |
 | `check_ai_step4.py` | Long-term memory & multi-step execution plans | 30 |
@@ -294,9 +294,9 @@ npm --prefix frontend run build
 | `check_ai_step18.py` | Eval Harness: 33-case golden dataset, attribution/clusters, hard release gate, compare & CLI | 48 |
 | `check_ai_step19.py` | Clipboard Watchman: secret guard, classifiers, ctypes reader, double gates & API/RAG actions | 60 |
 | **Total** | **All maintained offline suites passing (`check_ai_step2.py`–`check_ai_step19.py`, 18 suites)** | **510/510** |
-| **All scripts** | **Including legacy `check_ai_step1.py`** | **520/521** |
+| **All scripts** | **Including legacy `check_ai_step1.py`** | **521/521** |
 
-> ⚠️ **Legacy `check_ai_step1.py` note (reported honestly):** 10 of 11 checks pass; 1 legacy check fails because it expects a missing `OPENAI_API_KEY` to return `503`, while the protected `backend/app/ai/openai_service.py` raises `AIServiceError("OPENAI_API_KEY")` with its default status `500`. The protected file was intentionally left untouched; the maintained offline regression suite starts at `check_ai_step2.py`.
+> ✅ **Legacy `check_ai_step1.py` note:** all 11 checks pass; a missing `OPENAI_API_KEY` now returns `503` (`no_api_key`) from `OpenAIService._get_client`, matching the `503` behavior of the missing-model path.
 
 ### 5. Optional: NEXUS MCP Server (stdio default)
 ```powershell

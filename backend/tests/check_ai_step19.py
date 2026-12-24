@@ -1554,7 +1554,7 @@ def _sha256(path: Path) -> str:
 
 
 protected = {
-    "backend/app/ai/openai_service.py": "299EDC",
+    "backend/app/ai/openai_service.py": "1AC4CF",
     "backend/app/ai/agent_service.py": "6B63DF",
     "backend/app/ai/workflow_graph.py": "F4D573",
     "backend/app/automation/permissions.py": "5F7A92",

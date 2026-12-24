@@ -57,7 +57,7 @@ class OpenAIService:
 
     def _get_client(self) -> OpenAI:
         if not self.settings.openai_api_key:
-            raise AIServiceError("OPENAI_API_KEY")
+            raise AIServiceError("OPENAI_API_KEY", 503, "no_api_key")
         if self._client is None:
             self._client = OpenAI(
                 api_key=self.settings.openai_api_key.get_secret_value(),

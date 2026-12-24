@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../services/api";
 import ErrorBanner from "../components/ErrorBanner";
+import MemoryGraph from "../components/MemoryGraph";
 
 const ACCEPT = ".txt,.md,.py,.json,.csv,.pdf";
 const TOP_K_CHOICES = [4, 6, 10];
@@ -466,6 +467,7 @@ export default function Knowledge() {
   const [confirmId, setConfirmId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
   const [version, setVersion] = useState(0);
+  const [subtab, setSubtab] = useState("search");
 
   const loadDocs = useCallback(async () => {
     try {
@@ -509,38 +511,76 @@ export default function Knowledge() {
           <h1 className="text-2xl font-semibold text-white">Knowledge</h1>
           <p className="text-xs text-slate-400">
             Local knowledge engine (RAG): SQLite index, pure-Python BM25 retrieval and grounded citations.
+            Memory Graph adds time-aware personal facts with conflict-safe superseding.
           </p>
         </div>
+        {subtab === "search" && (
+          <button
+            type="button"
+            onClick={refresh}
+            className="rounded-md border border-line px-3 py-1.5 text-xs text-slate-300 hover:border-accent hover:text-accent"
+          >
+            Refresh
+          </button>
+        )}
+      </div>
+
+      <div
+        className="mb-4 inline-flex rounded-md border border-line bg-panel p-1"
+        role="tablist"
+        aria-label="Knowledge views"
+      >
         <button
           type="button"
-          onClick={refresh}
-          className="rounded-md border border-line px-3 py-1.5 text-xs text-slate-300 hover:border-accent hover:text-accent"
+          role="tab"
+          aria-selected={subtab === "search"}
+          onClick={() => setSubtab("search")}
+          className={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
+            subtab === "search" ? "bg-accent text-ink" : "text-slate-300 hover:text-white"
+          }`}
         >
-          Refresh
+          Knowledge Search
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subtab === "memory"}
+          onClick={() => setSubtab("memory")}
+          className={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
+            subtab === "memory" ? "bg-accent text-ink" : "text-slate-300 hover:text-white"
+          }`}
+        >
+          Memory Graph
         </button>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-2">
-        <UploadCard onIndexed={refresh} />
-        <AddNoteCard onIndexed={refresh} />
-      </div>
+      {subtab === "search" ? (
+        <>
+          <div className="grid gap-4 xl:grid-cols-2">
+            <UploadCard onIndexed={refresh} />
+            <AddNoteCard onIndexed={refresh} />
+          </div>
 
-      <div className="mt-4">
-        <SearchTester docs={docs} onIndexedNeeded={version} />
-      </div>
+          <div className="mt-4">
+            <SearchTester docs={docs} onIndexedNeeded={version} />
+          </div>
 
-      <div className="mt-4">
-        <DocumentList
-          docs={docs}
-          loading={loadingDocs}
-          error={docsError}
-          confirmId={confirmId}
-          deletingId={deletingId}
-          onAskDelete={setConfirmId}
-          onCancelDelete={() => setConfirmId(null)}
-          onDelete={remove}
-        />
-      </div>
+          <div className="mt-4">
+            <DocumentList
+              docs={docs}
+              loading={loadingDocs}
+              error={docsError}
+              confirmId={confirmId}
+              deletingId={deletingId}
+              onAskDelete={setConfirmId}
+              onCancelDelete={() => setConfirmId(null)}
+              onDelete={remove}
+            />
+          </div>
+        </>
+      ) : (
+        <MemoryGraph />
+      )}
     </div>
   );
 }

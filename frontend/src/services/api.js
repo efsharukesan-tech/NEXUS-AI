@@ -24,13 +24,15 @@ async function request(path, options = {}) {
   }
   if (!res.ok) {
     let msg = `Request failed (${res.status})`;
+    let data = null;
     try {
-      const data = await res.json();
+      data = await res.json();
       if (typeof data.detail === "string") msg = data.detail;
       else if (Array.isArray(data.detail)) msg = data.detail[0]?.msg || msg;
     } catch {}
     const err = new Error(msg);
     err.status = res.status;
+    err.data = data;
     throw err;
   }
   return res.status === 204 ? null : res.json();
@@ -314,4 +316,49 @@ export const api = {
   deleteClipboardEvent: (id) =>
     request(`/clipboard/events/${id}`, { method: "DELETE" }),
   purgeClipboardEvents: () => request("/clipboard/purge", { method: "POST" }),
+
+  // ---- Phase 8 Step 2: temporal personal memory graph ----
+  memoryFacts: ({ status = "active", subject = "", entityType = "", tag = "", q = "", limit = 50 } = {}) => {
+    const params = new URLSearchParams();
+    if (status) params.set("status", status);
+    if (subject) params.set("subject", subject);
+    if (entityType) params.set("entity_type", entityType);
+    if (tag) params.set("tag", tag);
+    if (q) params.set("q", q);
+    if (limit) params.set("limit", String(limit));
+    const query = params.toString();
+    return request(`/memory/facts${query ? `?${query}` : ""}`);
+  },
+  createMemoryFact: (data) =>
+    request("/memory/facts", { method: "POST", body: JSON.stringify(data) }),
+  retractMemoryFact: (id, reason = "") =>
+    request(`/memory/facts/${id}/retract`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  memoryAsOf: ({ at, q = "", subject = "", limit = 50 }) => {
+    const params = new URLSearchParams();
+    params.set("at", at);
+    if (q) params.set("q", q);
+    if (subject) params.set("subject", subject);
+    if (limit) params.set("limit", String(limit));
+    return request(`/memory/as-of?${params.toString()}`);
+  },
+  memoryTimeline: ({ subject = "", predicate = "", factId = null } = {}) => {
+    const params = new URLSearchParams();
+    if (subject) params.set("subject", subject);
+    if (predicate) params.set("predicate", predicate);
+    if (factId !== null && factId !== undefined) params.set("fact_id", String(factId));
+    const query = params.toString();
+    return request(`/memory/timeline${query ? `?${query}` : ""}`);
+  },
+  memoryGraph: (subject = "") =>
+    request(`/memory/graph${subject ? `?subject=${encodeURIComponent(subject)}` : ""}`),
+  extractMemory: (text) =>
+    request("/memory/extract", { method: "POST", body: JSON.stringify({ text }) }),
+  ingestMemoryCapture: (captureId, data = { apply: false, supersede_existing: false }) =>
+    request(`/memory/ingest-capture/${captureId}`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
 };
